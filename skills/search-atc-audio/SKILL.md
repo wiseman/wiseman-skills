@@ -30,6 +30,12 @@ two skills are adjacent. If it is missing, ask the user to install both skills f
 this repository. Run the script with `uv run`, keeping the user's project as the
 working directory. Resolve this skill's `references/` relative to this `SKILL.md`.
 
+**Check you can transcribe before anyone downloads anything.** Run `command -v uv ffmpeg`
+and work out which backend is available: local needs macOS on Apple Silicon, and
+OpenAI needs `OPENAI_API_KEY` set. If something is missing, tell the user what, along
+with the ADS-B times and feeds, before asking them to fetch archives. Don't promise a
+transcript or clips that this machine can't make.
+
 ## Workflow
 
 1. **Get the times and place from ADS-B first.** Pin down takeoff, landing, handoffs
