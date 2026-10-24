@@ -4,7 +4,9 @@ description: >-
   Find aircraft, ships and radio interference in Sentinel-2 optical, Sentinel-1 C-band
   radar and NISAR L-band radar imagery. Use for satellite pass lookup and imaging times;
   matching aircraft or colour-fringed streaks to ADS-B tracks (hex, registration or
-  callsign); ship detection and motion; distinguishing SAR targets from ghosts and
+  callsign); finding every aircraft in flight across a whole Sentinel-2 tile without ADS-B;
+  ship detection and motion, including Ai2's trained vessel detectors over whole
+  tiles with predicted length, type, speed and heading; distinguishing SAR targets from ghosts and
   sidelobes; inspecting parked aircraft in HH/HV; or investigating interference blobs,
   streaks, GPS/GNSS jammers, radar emitters, NISAR's RFI filter record, or locating an
   L-band radar or jammer from NISAR raw data. Accepts named
@@ -16,7 +18,9 @@ compatibility: >-
   on AWS). ADS-B lookups by hex and `identify`, and OSM structure flags in radar ship
   detection, use the Hexbird HTTP API ($HEXBIRD_TOKEN); `find --track CSV` works with
   ADS-B from any source. NISAR search needs no account; reading NISAR data needs a free
-  NASA Earthdata Login (~/.netrc or $EARTHDATA_USERNAME/$EARTHDATA_PASSWORD).
+  NASA Earthdata Login (~/.netrc or $EARTHDATA_USERNAME/$EARTHDATA_PASSWORD). The trained
+  vessel detectors (vesselnet.py) need git, a one-off ~6 GB install, and preferably a CUDA GPU or
+  Apple Silicon. The whole-tile aircraft detector (flying41.py) installs PyTorch through uv.
 ---
 
 # Aircraft, ships and radio interference in Sentinel-2, Sentinel-1 and NISAR imagery
@@ -38,7 +42,7 @@ you can predict exactly where an aircraft should appear and check it to within a
 
 ## Tools and data sources
 
-Three scripts in `scripts/`, relative to this skill's base directory. Run them with `uv run`, which
+The main scripts are in `scripts/`, relative to this skill's base directory. Run them with `uv run`, which
 installs their dependencies (numpy, scipy, pyproj, rasterio, requests, matplotlib; h5py and
 earthaccess for NISAR) from the inline script header:
 
@@ -70,6 +74,15 @@ Where the data comes from:
 
 `s1tool.py` caches downloads in `$S1TOOL_CACHE`, or `~/.cache/s1tool` by default; `nisartool.py` in
 `$NISARTOOL_CACHE`, or `~/.cache/nisartool`.
+
+A fourth script, `scripts/vesselnet.py`, runs Ai2's trained vessel detectors on whole Sentinel-2
+tiles and Sentinel-1 scenes (see "Trained vessel detectors" below). It needs a one-off
+`vesselnet.py setup` that installs the models and their own Python environment (~6 GB) in
+`$VESSELNET_HOME`, or `~/.cache/vesselnet` by default.
+
+A fifth, `scripts/flying41.py`, finds aircraft in flight anywhere in a Sentinel-2 tile without
+ADS-B (see "Which aircraft are in this tile?" below). It caches its 1.1 MB model and the L1C bands
+in `$FLYING41_CACHE`, or `~/.cache/flying41`.
 
 ## Sentinel-2 commands
 
@@ -148,6 +161,22 @@ within the model's +-7 s, four bands seen, a matching fringe direction, and few 
 matches: aircraft without ADS-B (many military, some GA), a balloon, a bird flock, or a different
 scene. Say what you checked.
 
+**Which aircraft are in this tile?** (a survey, or aircraft that may not be on ADS-B) Run
+`flying41.py ITEM [ITEM ...] [--min-score 0.5] [--out DIR]`. It runs the flying-airplane detector of
+Segundo et al. (2021, MIT licence) over the whole 110 km tile and writes `detections.json` and
+`sheet.png` (the tile with numbered detections and a 640 m chip of each) to `flying41_out/<ITEM>/`,
+with each detection's position, score and per-pixel imaging time. Then run `identify ITEM LAT LON
+--radius-km 3` on each detection; a detection with no ADS-B match is an unidentified moving object
+until you have looked at its chip (three clean colour copies in a row).
+- Tested on 8 tiles over the English Channel, northern France and Belgium (Sep-Oct 2026) against
+  every airborne ADS-B aircraft in them. Found: airliners 32/36, business jets 4/6, turboprops
+  0/3, light aircraft 2/12. Detections are mostly real: by eye, ~95% of those scoring >= 0.5 and
+  ~99% of those >= 0.75 were aircraft; the false ones were farm buildings and villages.
+- So an airliner it misses is worth a `find`, but a missing light aircraft, turboprop or helicopter
+  means nothing. Use `find` for a known aircraft: it is far more sensitive.
+- Neighbouring tiles overlap by ~10 km: the same aircraft can appear in two tiles' results.
+- It needs L1C, which appears ~1-2 h after the pass; it downloads ~300 MB of bands per tile, then
+  takes about a minute per tile on Apple Silicon (MPS).
 **Find a ship** (for example the ship a helicopter was working with):
 1. Use ADS-B for hints. Helicopters that descend to deck height offshore and stay there, tracks
    that end offshore, and low slow orbits mark ships. Read frozen positions correctly: when ADS-B
@@ -157,6 +186,9 @@ scene. Say what you checked.
    coming and stay low (a few hundred ft, or deck height), it is still close by and low, on or near a
    ship, and still in range of the same receivers. Start the ship search around the last fix, out to
    the distance it could fly before it went low, and say what the frozen data does and doesn't show.
+   If the area is bigger than a few 30 km boxes, or the sea is rough (whitecaps swamp `ships`
+   with thousands of candidates), run `vesselnet.py s2` on the whole tiles instead, and then use
+   steps 4-6 on its longest detections (see "Trained vessel detectors").
 2. Search the clue's own area, not some other aircraft's patch: run `scenes` at the clue's
    coordinates to get the tile(s) covering it. A box can run off a tile: the part outside shows as
    no data (black or blank) in crops and yields nothing in `ships`. If any of your area is missing,
@@ -258,6 +290,10 @@ Reading it:
   ships alongside others and ships in harbour are often missed. `--min-db -12` finds more small
   boats at ~4x the false alarms, and more ghosts. A target with no AIS match may be a ship without
   AIS, or something the flags missed: say it is unexplained, not that it is a ship hiding.
+- On the same benchmark Ai2's trained detector (`vesselnet.py s1`, below) did better: 87/99 at
+  score >= 0.9 with 1.2 unexplained per 1000 km2, including 6/9 boats under 15 m. Use it to count
+  or survey ships over a wide area, and `ships` for small boxes, ghost and fixed-object flags, and
+  calibrated dB.
 - Moving targets are displaced along the satellite track by ~120 m per 1 m/s of speed along the
   radar's line of sight (up to ~500 m for a ship at 20 kt). To check whether a known ship (from
   AIS, or from Sentinel-2 and `ship-motion`) is a given detection, run `when ITEM LAT LON --sog KT
@@ -265,7 +301,10 @@ Reading it:
   ~100 m is a good match. Imaging times from `when` and `ships` are good to ~0.01 s.
 - Aircraft in flight are displaced by kilometres and smeared: don't look for them in radar images,
   and don't read "not there" as anything. Parked aircraft show as bright targets; for parked
-  aircraft use NISAR (finer pixels, HH and HV) where it has a pass, see NISAR below.
+  aircraft use NISAR (finer pixels, HH and HV) where it has a pass, see NISAR below. Don't run
+  published SAR aircraft detectors (SARDet-100K/MSFA and similar, trained on ~1 m commercial or
+  airborne SAR) on Sentinel-1 or NISAR: on ~1,000 parked aircraft at Davis-Monthan they found none
+  at 10 m or 5 m, resampled or not, and reported "ships" on dry land.
 - A bright stripe across the image is radio interference from a C-band emitter, not a feature on
   the ground: see `references/rfi.md`. Sentinel-1 cannot see GPS jammers.
 - If someone shares a radar image (grey or false-colour, VV/VH labels, crosses around ships), the
@@ -293,6 +332,67 @@ radar can't name a ship. Readers can't see the tool's numbering: give positions,
 `s1_ships.png` if you refer to targets by number. Credit: "Contains modified Copernicus Sentinel
 data [year]".
 
+## Trained vessel detectors (vesselnet.py): whole tiles and scenes
+
+```
+vesselnet.py setup                                       # one-off: models + their venv (~6 GB, 10-20 min)
+vesselnet.py s2 ITEM [ITEM ...] [--min-length M] [--out DIR]   # Sentinel-2 tiles (ITEM from s2tool scenes)
+vesselnet.py s1 ITEM [--historical ITEM] [--threshold 0.7] [--min-length M] [--out DIR]   # Sentinel-1 GRD scene
+vesselnet.py sheet DIR [DIR ...] [--min-length M] [--top 24] [--sheet PNG]   # redo the table and contact sheet
+```
+These are the detectors Ai2 runs for Skylight ([allenai/rslearn_projects](https://github.com/allenai/rslearn_projects),
+Apache-2.0): Faster R-CNN on Swin backbones, plus a second model per satellite that predicts each
+vessel's length, width, type, speed and heading. Use them for wide searches (whole 110 km tiles or
+250 km scenes), rough seas, or a short list of big ships; use `s2tool.py ships` and `s1tool.py ships`
+for small boxes, fixed-object and ghost flags, and calibrated radar values.
+
+- Inputs: `s2` takes an Earth Search L2A id from `s2tool.py scenes` (it finds the matching L1C
+  product, which the model reads from Google's public Sentinel-2 bucket) or an L1C product id. L1C
+  appears ~1-2 h after the pass, earlier than L2A. `s1` takes a GRD id from `s1tool.py scenes`,
+  picks a historical scene of the same relative orbit ~60 days earlier (the model compares the two
+  to tell ships from fixed structures; override with `--historical`), and downloads both as VV/VH
+  GRD from Planetary Computer (~1.6 GB per scene, cached in `$VESSELNET_HOME/s1`). GRD appears ~4 h
+  after the pass.
+- Output in `vesselnet_out/<scene>/` (or `--out`): `out.geojson` (one point per vessel with score
+  and attributes), `crops/` (RGB or VV/VH chips), and `sheet.png`, a contact sheet of the longest
+  detections with their predicted size, type, speed and heading. The table it prints is sorted by
+  predicted length. Neighbouring S2 tiles overlap, so the same ship can appear in two runs; `sheet`
+  over several directories merges them.
+- Ai2 drops detections within 50 m of known marine infrastructure. The S1 score threshold
+  defaults to Ai2's 0.7, which suits a search for one ship. Before calling any detection
+  unexplained or a "dark" ship, use only those scoring >= 0.9: on the AIS benchmark that cost 3 of
+  99 ships and cut unexplained detections from 4.8 to 1.2 per 1000 km2. The S2 detector reports
+  nothing below a score of ~0.83, so it has no threshold to lower.
+- Sentinel-2 misses ships near cloud, not only under it: thin cloud or cumulus within ~300 m hid
+  more than half the ships it missed. A miss in a cloudy scene means nothing; use Sentinel-1.
+- Ship types: `cargo`, `tanker`, `passenger`, `service`, `tug`, `pleasure`, `fishing`,
+  `enforcement`, `sar`. They come from AIS training labels and there is no military class: a
+  warship gets one of these (the two carriers below came out as "tanker" and "passenger"). Never
+  report the type of a possible warship. Use the predicted length and the crop instead. For
+  merchant ships and fishing boats the type is usually right (Sentinel-1 70/86 against AIS, all 20
+  fishing boats; the usual error is tanker called cargo); say it is the model's guess.
+- Length is the useful attribute. To shortlist a big ship, filter with `--min-length` (for a
+  284 m carrier, 230 m) and look at the crops: a carrier is a wide, uniform grey block in
+  Sentinel-2 and a broad diffuse patch in Sentinel-1 VH, while merchant ships are narrow, often
+  with red or multicoloured decks, and show as bright lines with wakes in radar. Sentinel-1
+  widths come out low (38 m for a 73 m wide carrier). Confirm candidates with `s2tool.py crop` or
+  `s1tool.py ships`, and never name a ship from the model alone.
+- Times on an Apple M3 Pro (MPS): ~3.5 min per Sentinel-2 tile, ~25 min per Sentinel-1 scene plus
+  downloads. A CUDA GPU is much faster. If a run fails, the log is `log.txt` in the output
+  directory.
+- AIS benchmark (Danish waters, 12 Oct 2026; same boxes, open-water mask and matching as the
+  `s1tool.py` benchmark). Sentinel-1 (99 ships, 15,200 km2): found at score >= 0.9 46/47 ships
+  >= 100 m, 14/16 at 50-100 m, 21/26 at 15-50 m, 6/9 under 15 m; 1.2 unexplained per 1000 km2.
+  Sentinel-2 (88 ships on 11,700 km2 of clear water): 17/35 with no cloud within 300 m (6/6
+  >= 100 m, 3/4 at 50-100 m, 7/15 at 15-50 m, 0/8 under 15 m), 20/53 with cloud nearby; 0.6
+  unexplained per 1000 km2. Attributes against AIS (S1 / S2): length median error 6 m / 4 m,
+  heading 4 / 3 deg (no 180 deg flips), speed 0.8 / 0.3 kt. One pass each.
+- Validation (two known carriers, Oct 2026, positions from a public Bluesky analyst): HMS Queen
+  Elizabeth in Sentinel-2B, 13 Oct, tile T30UUB: found 30 m from the true position, score 1.00,
+  275 x 48 m. HMS Prince of Wales in Sentinel-1D, 18 Oct 17:49Z: found 70 m away, score 0.92,
+  277 x 38 m, one of 12 detections of 230 m or more out of 297. Ai2 reports 77% precision and 79%
+  recall for the Sentinel-2 detector on its validation set. Details in `references/validation.md`.
+
 ## NISAR (L-band radar): parked aircraft, sites, interference
 
 ```
@@ -316,7 +416,9 @@ work: they hold the modes, releases, accuracy and traps. Key points:
   shows that a removed emitter was there and its frequency, but places it only roughly (tens of km).
 - Parked aircraft: rows of large aircraft in the open are visible; aircraft at gates are lost in
   building glare; a lone aircraft is a bright spot among other bright spots. Detection rates have
-  not been measured. HV showed fewer bright spots than HH and fades some walls and fences; whether
+  not been measured, and there is no trained detector for it: published SAR aircraft models
+  found none of ~1,000 aircraft at Davis-Monthan in 5 m GSLC (see Sentinel-1 above). Aircraft
+  work in NISAR is visual. HV showed fewer bright spots than HH and fades some walls and fences; whether
   it helps or hurts aircraft detection is untested.
 - Locating an emitter: `rawfix` reads the raw echoes, which the RFI filter never touches, so it
   works on every recent pass. Single-pass fixes were 0.1-2.7 km (median 2.0) from 8 known radars;
@@ -352,6 +454,12 @@ Validated on 13 tiles over the English Channel, northern France and Belgium (S2A
 
 Sentinel-1: validated on one evening ascending pass over Danish waters (calm to moderate sea) plus
 spot checks; small boats are under-sampled. See `references/validation.md`.
+
+Trained vessel detectors (`vesselnet.py`): one AIS benchmark per satellite (Danish waters, one pass
+each, ~90-100 ships), two known carriers and one rough-sea day.
+
+Whole-tile aircraft detector (`flying41.py`): 8 tiles in one region (two passes) against ADS-B,
+whose coverage there is thin; few turboprops and light aircraft, none over high or desert ground.
 
 NISAR: raw-data fixes tested on 8 FAA ARSR-4 radars (one pass each) and the FAA radar at Boron
 (4 passes); the continuous-interference mode has no ground truth. Blob localization tested on 14 US

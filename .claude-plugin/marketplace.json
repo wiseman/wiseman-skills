@@ -21,8 +21,8 @@
     },
     {
       "name": "satellite-imagery",
-      "description": "Find aircraft, ships and radio transmitters in Sentinel-2 optical, Sentinel-1 radar and NISAR L-band radar imagery: per-pixel imaging times, matching colour-fringed aircraft streaks to ADS-B tracks, ship detection with fixed-object and ghost flags, parked aircraft in NISAR HH/HV, and locating interference sources (GPS jammers, L- and C-band radars) from SAR, including NISAR's RFI filter record",
-      "version": "0.2.0",
+      "description": "Find aircraft, ships and radio transmitters in Sentinel-2 optical, Sentinel-1 radar and NISAR L-band radar imagery: per-pixel imaging times, matching colour-fringed aircraft streaks to ADS-B tracks, ship detection with fixed-object and ghost flags, Ai2's trained vessel detectors with predicted length, type, speed and heading, parked aircraft in NISAR HH/HV, and locating interference sources (GPS jammers, L- and C-band radars) from SAR, including NISAR's RFI filter record",
+      "version": "0.3.0",
       "source": "./",
       "strict": false,
       "skills": [

@@ -133,17 +133,32 @@ transmitters in free satellite imagery anywhere in the world:
   brightest point of a blob was within about 8 km of 13 of 14 FAA long-range radars. It also
   reads the record NISAR's interference filter keeps, which still shows radars the filter
   removed from the image.
+- **Trained vessel detectors** — run [Ai2's](https://github.com/allenai/rslearn_projects)
+  Sentinel-2 and Sentinel-1 ship detectors (the models behind Skylight) over whole tiles and
+  scenes, with each vessel's predicted length, width, type, speed and heading and a contact sheet
+  of the longest ones. In tests they found both UK aircraft carriers and measured their length to
+  within 10 m. Against AIS in Danish waters the Sentinel-1 detector found 87 of 99 ships with
+  about 1.2 unexplained detections per 1000 km².
+- **Whole-tile aircraft detection** — find aircraft in flight anywhere in a Sentinel-2 tile
+  without ADS-B, using the flying-airplane detector of Segundo et al. (2021), then identify each
+  one with ADS-B. Against ADS-B it found 32 of 36 airliners but few light aircraft; about 95% of
+  its detections were real aircraft.
 - **Radio interference** — how to detect and locate jammers and radars with Sentinel-1
   (streaks, C-band only: it cannot see GPS jammers) and NISAR (blobs; GPS L2 and L-band radars).
 
 ### Prerequisites
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) and network access. The
-  three scripts declare their Python dependencies inline, and `uv run` installs them
+  scripts declare their Python dependencies inline, and `uv run` installs them
   automatically.
 - **Sentinel imagery** needs no account: it comes from the Earth Search STAC (Element84) and AWS
   open data, Microsoft Planetary Computer, the Copernicus Data Space catalogue and the
   Copernicus DEM on AWS.
+- **Trained vessel detectors** (optional) need git and a one-off `vesselnet.py setup` that
+  installs Ai2's code, models and its own Python environment (~6 GB). A CUDA GPU or Apple Silicon
+  makes them practical: on an M3 Pro a Sentinel-2 tile takes ~3.5 min and a Sentinel-1 scene ~25 min.
+- **Whole-tile aircraft detection** (`flying41.py`, optional) installs PyTorch through `uv run`
+  and downloads a 1.1 MB model; a Sentinel-2 tile takes about a minute on an M3 Pro.
 - **ADS-B** for checking aircraft can come from any source: pass a CSV of
   `time,lat,lon,alt_geom_ft,alt_baro_ft` with `--track`. Looking aircraft up by ICAO hex,
   and `identify` (which aircraft made this streak?), use the
@@ -178,6 +193,8 @@ Claude Code lists the skill as `satellite-imagery:sentinel-aircraft-ships`.
   find the ship it landed on?"
 - "Are these two faint dots behind the ships in this Sentinel-1 image ghosts or other
   vessels?"
+- "Run the vessel detector on today's Sentinel-2 tiles off Northumberland and show me anything
+  over 230 m."
 - "When did Sentinel-1 last image 57.45, 11.45, and are there ships there?"
 - "Is there a GPS jammer showing up in NISAR near Kaliningrad this month, and where is it?"
 - "What's the bright glow in this NISAR image near Vladivostok? Why can I see hills inside it?"

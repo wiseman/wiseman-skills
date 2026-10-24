@@ -92,6 +92,33 @@ So they were probably smaller vessels keeping station behind the two ships. Answ
 screenshot alone got the offsets wrong (2.8-4.5 km) and wrongly assumed the same orbit a day later;
 running `scenes` and `ships` got it right in about two minutes.
 
+## Ai2 vessel detectors (`vesselnet.py`, 22 Oct 2026)
+
+Models: allenai/rslearn_projects at commit 0bae49a, Sentinel-2 detector `data_20250213_02_all_bands`
+(L1C, all bands), Sentinel-1 detector `20260626_num_historical/..._1hist` (VV+VH plus one
+historical scene), and the `2026_09_17_vessel_attribute_l1` attribute models. Run on an Apple M3
+Pro (MPS). Truth positions are from Flattop Fiesta's Bluesky posts (Sentinel-2 and Sentinel-1
+template fits), checked against our own crops.
+
+| Scene | Ship (published size) | Distance | Score | Predicted size, type | Other detections |
+| --- | --- | --- | --- | --- | --- |
+| S2B 13 Oct 2026, T30UUB (51.010 N, 4.909 W) | HMS Queen Elizabeth, 284 x 73 m | 30 m | 1.00 | 275 x 48 m, "tanker" | 7, all 221 m or less |
+| S1D 18 Oct 2026 17:49Z, orbit 132 (50.600 N, 1.012 W) | HMS Prince of Wales, 284 x 73 m | 70 m | 0.92 | 277 x 38 m, "passenger" | 296 others at score 0.5 (209 at the default 0.7); 11 others 230 m or more |
+
+- Lengths were within 10 m for both carriers; widths were low, especially in radar.
+- The type classes come from AIS and have no military class, so carrier types are meaningless.
+- Rough sea, 22 Oct 2026 (four S2C tiles off north-east England, whitecaps everywhere): `s2tool.py
+  ships` returned thousands of candidates per 30 km box; the detector returned 82 vessels for the
+  four tiles. The longest were a 357 m ship under haze and a 245 m red-deck tanker; neither was
+  the carrier, which we believe had left the area.
+- Not measured: recall for small boats, false alarms per area, behaviour in harbours and ice.
+  Ai2 reports 77.2% precision and 78.6% recall for the Sentinel-2 detector on its own validation
+  set.
+- Upstream pipeline problems on macOS that `vesselnet.py` patches at run time: forked workers crash
+  (`OBJC_DISABLE_INITIALIZE_FORK_SAFETY`), the 32-process window pool hangs at the ingest step with
+  no CPU or network use (run in-process instead), and Lightning's DDP strategy refuses MPS (use
+  `--trainer.strategy auto`).
+
 ## NISAR (18 Oct 2026)
 
 The supporting research scripts and data for these checks are unpublished and are not included
