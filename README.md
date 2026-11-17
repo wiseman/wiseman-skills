@@ -4,13 +4,15 @@ Agent skills for [Claude Code](https://claude.com/claude-code),
 [Codex CLI](https://developers.openai.com/codex/cli), and other tools that support
 [Agent Skills](https://agentskills.io).
 
-There are two plugins:
+There are three plugins:
 
 - **[atc-audio](#atc-audio)** — find, download and transcribe archived air traffic
   control radio (LiveATC), and match what was said to ADS-B tracks.
 - **[satellite-imagery](#satellite-imagery)** — find aircraft, ships and radio
   transmitters in free Sentinel-2 (optical), Sentinel-1 (radar) and NISAR (L-band radar)
   satellite imagery.
+- **[gps-jamming](#gps-jamming)** — work out where a GPS jammer was from which aircraft
+  lost GPS and which didn't, using an ADS-B archive.
 
 ## atc-audio
 
@@ -203,6 +205,63 @@ Claude Code lists the skill as `satellite-imagery:sentinel-aircraft-ships`.
 Images made from the data should carry the credit "Contains modified Copernicus
 Sentinel data [year]" or "Contains NASA-ISRO NISAR data, NASA/JPL-Caltech/ISRO, distributed by
 ASF DAAC".
+
+## gps-jamming
+
+One skill, **`gps-jammer-geolocation`**, for working out where a GPS jammer was from which
+aircraft lost GPS and which didn't:
+
+- **Find bursts** — per-minute counts of aircraft with degraded GPS integrity over an area
+  and date range, with bursts labelled by NOTAM or other schedule windows.
+- **Label aircraft** — from ADS-B Exchange-style snapshots, take the aircraft that were
+  healthy before the burst and mark each one as lost or healthy at every snapshot, using the
+  receiver-side `gpsOkBefore` marker. Jammed aircraft are positioned from their own ADS-B
+  tracks, not from MLAT, which can be wrong by tens of miles.
+- **Fit the source** — a horizon-edge model finds the source position: inside the jammer's
+  reach a fixed share of aircraft lose GPS, beyond it almost none do, the reach sits near the
+  radio horizon, and one range of bearings may be jammed weakly. Simulations that keep each
+  aircraft's state through the burst set a 95% region and check that it covers the true
+  source. An older logistic model is kept for comparison and for questions about height.
+- **Horizon-crossing check** — an independent estimate from aircraft that lost GPS while
+  climbing or regained it while descending through the jammer's edge.
+- **Interpretation notes** — what went wrong in earlier versions and how to avoid
+  overclaiming, from US range tests off California and an unannounced burst over the North
+  Sea.
+
+The location is inferred through a model, not measured, and the skill reports it that way.
+
+### Prerequisites
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/). The scripts declare their
+  Python dependencies inline, and `uv run` installs them automatically.
+- **An ADS-B archive** of ADS-B Exchange-style `aircraft.json` snapshots (bz2, one every
+  15–16 s) covering the burst and 10–12 minutes before it, laid out as
+  `ROOT/<YYYY-MM-DD>/aircraft-YYYYMMDD-HHMMSS.json.bz2`. The snapshots must include the
+  `gpsOkBefore` field.
+- **Finding bursts** uses the [HEXBIRD](https://hexbird.io) HTTP API, with a token from
+  HEXBIRD's MCP tool `issue_http_api_token`. Without it, bring per-minute counts of
+  degraded aircraft from another source.
+- A full fit takes 1–2 hours per burst on a laptop with several cores.
+
+### Install
+
+In Claude Code:
+
+```
+/plugin marketplace add wiseman/wiseman-skills
+/plugin install gps-jamming@wiseman-skills
+```
+
+Claude Code lists the skill as `gps-jamming:gps-jammer-geolocation`.
+
+### Example prompts
+
+- "Where was the GPS jammer that hit aircraft over the Netherlands at 17:08Z on 9 November?"
+- "Did today's GPS outage over the Mojave come from China Lake's NOTAM'd test, or from
+  somewhere else?"
+- "Find GPS-interference bursts off southern California from 1 to 24 September and label
+  them with the Point Mugu NOTAM windows."
+- "Was this jammer on the ground or airborne?"
 
 ## License
 

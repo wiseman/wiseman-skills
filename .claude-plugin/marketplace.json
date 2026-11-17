@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "Agent skills by John Wiseman",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "plugins": [
     {
@@ -27,6 +27,16 @@
       "strict": false,
       "skills": [
         "./skills/sentinel-aircraft-ships"
+      ]
+    },
+    {
+      "name": "gps-jamming",
+      "description": "Locate a GPS/GNSS jammer from which aircraft lost GPS integrity in ADS-B data: find interference bursts and label them with NOTAM windows, label aircraft from ADS-B Exchange-style snapshots with ADS-B-only positions, fit a horizon-edge model with a weakly jammed sector, calibrate a 95% region with persistence-aware simulations, and cross-check with horizon crossings",
+      "version": "0.2.0",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/gps-jammer-geolocation"
       ]
     }
   ]
