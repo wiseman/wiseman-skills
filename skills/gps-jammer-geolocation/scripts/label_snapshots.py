@@ -6,7 +6,7 @@
 Snapshots: ADSBX-style aircraft.json dumps (bz2), one per ~16 s, named
   <root>/<YYYY-MM-DD>/aircraft-YYYYMMDD-HHMMSS.json.bz2   (the expected archive layout; "now" is in ms).
 ADSBX fields used: hex, flight, t, lat, lon, alt_baro, gs, track, type (adsb_icao/mlat/...), seen, seen_pos,
-nac_p, nic, gpsOkBefore (receiver-side "GPS was OK before" marker, ms), gpsOkLat, gpsOkLon.
+nac_p, nic, gpsOkBefore (receiver-side "GPS was OK before" marker; seconds in 2023 and 2026 files, ms accepted), gpsOkLat, gpsOkLon.
 
 Per burst:
   cohort      aircraft seen >= 3 times in the pre-onset window, always NACp >= 8, NIC >= 6, no gpsOkBefore
@@ -20,6 +20,9 @@ Per burst:
               so copy snapshots for ~10 minutes after the burst), else extrapolated from the last good fix with its
               ground speed and track if <= 10 min old, else censored. MLAT positions are NOT used unless --allow-mlat:
               on 9 Nov 2026 many were 50-190 NM wrong and they biased the fit.
+  --nacp-only accuracy only (our main measure since November 2026): cohort = NACp >= 8 throughout the pre-onset
+              window (NIC ignored); affected = fresh report with NACp < 6 (gpsOkBefore alone is not enough);
+              unaffected = no gpsOkBefore, fresh position, NACp >= 8; integrity-only losses are censored
   clusters    1-degree cell x 45-degree track sector, for dependence-aware uncertainty
 Output: <out>/<id>.json with every instant in the burst window and "peak_ts" (instant with most affected).
 
@@ -82,7 +85,7 @@ def track_position(fixes, now, max_gap=1500, max_extrap=600):
     return None, None
 
 
-def build(root, date, bid, pre, burst, post, bbox, out, min_alt, allow_mlat=False):
+def build(root, date, bid, pre, burst, post, bbox, out, min_alt, allow_mlat=False, nacp_only=False):
     global S, N, W, E
     S, N, W, E = bbox
     p0, p1 = pre; b0, b1 = burst
@@ -104,7 +107,7 @@ def build(root, date, bid, pre, burst, post, bbox, out, min_alt, allow_mlat=Fals
             continue
         for r in rows:
             c = pre_seen[r['hex']]; c[0] += 1
-            ok = r['gpsOkBefore'] is None and (r['nac_p'] is not None and r['nac_p'] >= 8) and (r['nic'] is not None and r['nic'] >= 6)
+            ok = r['gpsOkBefore'] is None and (r['nac_p'] is not None and r['nac_p'] >= 8) and (nacp_only or (r['nic'] is not None and r['nic'] >= 6))
             c[1] = c[1] and ok
     cohort = {h for h, (n, ok) in pre_seen.items() if n >= 3 and ok}
     instants = []
@@ -120,8 +123,11 @@ def build(root, date, bid, pre, burst, post, bbox, out, min_alt, allow_mlat=Fals
                 continue
             g = epoch(r['gpsOkBefore'])
             fresh = r['seen'] is not None and r['seen'] < 20
-            lowq = fresh and ((r['nac_p'] is not None and r['nac_p'] < 6) or (r['nic'] is not None and r['nic'] < 5))
-            if g is not None or lowq:
+            if nacp_only:
+                lowq = fresh and r['nac_p'] is not None and r['nac_p'] < 6
+            else:
+                lowq = fresh and ((r['nac_p'] is not None and r['nac_p'] < 6) or (r['nic'] is not None and r['nic'] < 5))
+            if lowq or (g is not None and not nacp_only):
                 typ = r['type'] or ''
                 pos, src = track_position(fixes.get(r['hex'], []), now)
                 if pos is None and allow_mlat and typ.startswith('mlat') and r['lat'] is not None and (r['seen_pos'] or 99) < 20:
@@ -129,7 +135,8 @@ def build(root, date, bid, pre, burst, post, bbox, out, min_alt, allow_mlat=Fals
                 if pos is None:
                     cen['affected, position unknown'] += 1; continue
                 y = 1
-            elif r['lat'] is not None and (r['seen_pos'] or 99) < 10 and (r['nac_p'] or 0) >= 8 and (r['nic'] or 0) >= 6:
+            elif (r['lat'] is not None and (r['seen_pos'] or 99) < 10 and (r['nac_p'] or 0) >= 8
+                  and (g is None if nacp_only else (r['nic'] or 0) >= 6)):
                 pos, src, y = (r['lat'], r['lon']), 'adsb', 0
             else:
                 cen['stale or missing quality'] += 1; continue
@@ -159,9 +166,10 @@ def main():
     ap.add_argument('--bbox', nargs=4, type=float, default=[29, 44, -130, -110], metavar=('S', 'N', 'W', 'E'),
                     help='area to keep aircraft from (much larger than the affected area, so unaffected aircraft count)')
     ap.add_argument('--min-alt', type=float, default=8000)
+    ap.add_argument('--nacp-only', action='store_true', help='label by accuracy (NACp) only; see docstring')
     ap.add_argument('--out', default='.')
     a = ap.parse_args()
-    build(os.path.expanduser(a.root), a.date, a.id, a.pre, a.burst, a.post, a.bbox, a.out, a.min_alt, a.allow_mlat)
+    build(os.path.expanduser(a.root), a.date, a.id, a.pre, a.burst, a.post, a.bbox, a.out, a.min_alt, a.allow_mlat, a.nacp_only)
 
 
 if __name__ == '__main__':

@@ -222,11 +222,15 @@ aircraft lost GPS and which didn't:
   radio horizon, and one range of bearings may be jammed weakly. Simulations that keep each
   aircraft's state through the burst set a 95% region and check that it covers the true
   source. An older logistic model is kept for comparison and for questions about height.
+- **Weak or long-lasting jammers** — a distance model, fitted in 10-minute blocks and
+  calibrated the same way, for jammers whose effect fades well inside the horizon, with a
+  comparison that picks the better model on the same data. Labelling by each aircraft's
+  state handles jamming that stays on for hours.
 - **Horizon-crossing check** — an independent estimate from aircraft that lost GPS while
   climbing or regained it while descending through the jammer's edge.
 - **Interpretation notes** — what went wrong in earlier versions and how to avoid
-  overclaiming, from US range tests off California and an unannounced burst over the North
-  Sea.
+  overclaiming, from US range tests off California, an unannounced burst over the North
+  Sea, UK events and Baltic jamming, with a log of how the method has changed.
 
 The location is inferred through a model, not measured, and the skill reports it that way.
 

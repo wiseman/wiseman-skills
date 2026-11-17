@@ -3,7 +3,9 @@
 Developed on the California GPS-jamming bursts of 15–25 September 2026 (Point Mugu Sea Range and China Lake tests),
 with two independent reviews (Codex gpt-5.6-sol and gpt-6-astra). Revised in November 2026 on the 9 November North Sea
 burst, with two further reviews (Codex gpt-6.1-sol): the horizon-edge model and ADS-B-only positions replaced the
-logistic model and MLAT positions as the default (see "The November 2026 revision").
+logistic model and MLAT positions as the default (see "The November 2026 revision"). Extended on 17 November 2026 with
+a distance model for weak jammers, fitted in 10-minute blocks, and state labelling for jamming that lasts hours (see
+"Weak and long-lasting jammers"). `evolution.md` keeps the history.
 
 ## What the data can and cannot tell you
 
@@ -27,8 +29,9 @@ logistic model and MLAT positions as the default (see "The November 2026 revisio
 3. **Label** (`label_snapshots.py`): fixed pre-onset cohort, labels at each snapshot, same-instant positions,
    censoring counted (details in the script docstring). Typical censoring 2–8%. Jammed aircraft are positioned from
    their own ADS-B track (interpolated between good fixes before and after), never from MLAT.
-4. **Fit** with the horizon-edge model (`edge_fit.py profile`, then `calibrate`). Use `fit_source.py` (logistic) only
-   as a comparison and for height questions (`lowcheck`).
+4. **Fit** with the horizon-edge model (`edge_fit.py profile`, then `calibrate`) or, for a weak jammer, the distance
+   model (`run_blocks.py`); choose with `compare_models.py`. Use `fit_source.py` (logistic in fraction of the horizon)
+   only as a comparison and for height questions (`lowcheck`).
 
 ## The model
 
@@ -167,6 +170,60 @@ the more physical result.
   positions, local vertical rate, which aircraft cross at all), and the one tried here didn't. Report the snapshot
   fit's calibrated region, with the crossings as an independent check.
 
+## Weak and long-lasting jammers: lessons from November 2026
+
+From a triage of UK GPS interference (March 2023 to November 2026) and a comparison with Stanford's localisation of
+Baltic jamming (Inside GNSS, March 2024).
+
+### Distance model and block calibration
+
+- **Model** (`distance_fit.py`): `P(affected) = sigmoid(a + b d/100 NM)`, `b <= 0`, per 0.1-degree grid cell, pooled over
+  every 4th snapshot with any affected aircraft. No horizon term and no background rate. This is a different model from
+  the legacy `fit_source.py`, which works in fraction of each aircraft's horizon.
+- **Blocks**: events longer than 12 minutes are split into evenly spaced, overlapping 10-minute blocks; each block has
+  its own cohort (NACp >= 8 throughout the 11.5 minutes before it) and reads fixes to 10 minutes after it. The blocks
+  are fitted together. Fitted separately, blocks of one 40-minute event moved between sea and land, but they overlap and
+  share aircraft, so that is not a track.
+- **Calibration** (`distance_calibrate.py`): for each trial truth, fit `a`, `b` there, simulate 300 events holding each
+  aircraft's state through each block (one latent uniform per aircraft per block), refit on a local grid, and record
+  the deficit at the truth. The 95th percentile from the best-fit truth sets the region; for each named point, the
+  share of its own simulations with a deficit at least as large as the real one is a simulated p-value.
+- **Choosing the model** (`compare_models.py`, same rows): on 7 weak UK events (7 Nov 2026 x 2 bursts, 8 Jun,
+  28 Aug, 29 Sep 2026; 20 and 22 Aug 2025) the distance model beat a fixed-reach step by 1–29 and a horizon step by
+  34–111 log-likelihood units, and the horizon step's edge stuck at the lowest value tried (0.5). On 9 Nov 2026 the
+  horizon step won by 222 with its edge at 0.95, at 54.7N 5.0E, matching the edge model's fit; the distance model put
+  that source about 35 NM south, and its calibrated region excluded the edge-model position. So a calibrated region
+  from the wrong model can look precise and be wrong. On 23 Jul 2026 the distance model won (a directional variant did
+  better still).
+- **Small events**: on 29 Sep 2026 (15 affected aircraft) the region was 6 cells and held the true position only
+  72–83% of the time in simulations from two other positions. With fewer than about 20 affected aircraft, treat the
+  region as too small.
+- **Repeat events**: two days in August 2025 (20 and 22 Aug, 1.5 and 3 hours, 29 and 35 affected aircraft) gave almost
+  the same region in the Bristol Channel. A fixed-reach model moved the best fit about 30 NM, to the North Devon coast,
+  and fitted only 3 log-likelihood units worse on 22 August, so the at-sea judgment there was weaker than the region
+  suggested. Compare models before calling a near-coast source "at sea".
+
+### Jamming that lasts hours: Baltic, 25 Dec 2023
+
+- Stanford (Liu, Lo and others) modelled received jamming power from NIC (< 7 = degraded), free-space propagation, one
+  fixed omnidirectional source, non-linear least squares and a bootstrap ellipse. Their 15:00–16:00Z minimum was
+  about 54.5N 19.2E (Gulf of Gdansk); their refined ellipse, centred about 54.93N 20.24E near Kaliningrad, is captioned
+  25 Dec but described as using 4 Jan 2024 05:00–21:00Z.
+- In ADSBX, about half of the roughly 60 aircraft above 8,000 ft in 52–58N 13–26E per 10 minutes had low NIC through the
+  hour. The cohort labeller found only 4–9 newly affected aircraft per block: aircraft inside the jamming were never
+  healthy beforehand. State labelling (`label_state.py`) uses each aircraft's state and reported ADS-B position (from
+  its inertial system while jammed; MLAT never used).
+- State labelling first failed: over 46–62N 5–32E, aircraft whose avionics always report poor quality and degraded
+  aircraft from other areas pulled the distance model to the grid edge. Dropping aircraft never good anywhere in a
+  2-hour window (`ok_set.py`) and using Stanford's area (49.5–59.5N, 8.5–25.5E) fixed it.
+- Results (distance model, calibrated): state/NACp best 54.6N 19.4E, region 54.2–55.0N 18.5–20.4E (82 sea, 36 Poland,
+  23 Russia cells), containing Stanford's minimum (p 0.73) and Baltiysk (p 0.41) but not their ellipse centre (p 0.01)
+  or Kaliningrad city (p 0.03). State/NIC: best 54.5N 18.7E, region 17.9–19.5E. Cohort/NACp: region 54.1–55.1N
+  18.1–20.9E, wide enough to contain Kaliningrad. The skill's edge model gave 54.3–54.6N 19.0–19.5E (edge 0.88–0.90).
+- No aircraft positions lay within about 20–40 NM of any fit: traffic avoids Kaliningrad, so the east side of the region
+  is weakly constrained. 4 Jan 2024 05–21Z had almost no degradation in ADSBX (0–7 aircraft per 10 minutes) and could
+  not be fitted.
+
 ## Known gaps and next improvements
 
 - Inspect and optionally drop far-beyond-horizon affected aircraft; soft horizon with diffraction loss and two-ray
@@ -178,3 +235,7 @@ the more physical result.
 - Independent sensors: NOAA CORS ground stations (known positions, 1–30 s GPS C/N0) give sharp onsets and a location
   check without air traffic; they also distinguish surface from elevated sources.
 - A calibrated shared-source test between bursts that accounts for shared aircraft.
+- A background rate in the distance model, so state labels need less filtering.
+- Calibrate the edge model on block files, and compare the two models' calibrated regions on the same events.
+- Find why HEXBIRD `default.traces` counts fewer affected aircraft than the snapshots for small events.
+- Use OpenSky alongside ADSBX where coverage is thin (Stanford did).
