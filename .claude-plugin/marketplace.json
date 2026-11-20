@@ -31,8 +31,8 @@
     },
     {
       "name": "gps-jamming",
-      "description": "Locate a GPS/GNSS jammer from which aircraft lost GPS integrity in ADS-B data: find interference bursts and label them with NOTAM windows, label aircraft from ADS-B Exchange-style snapshots with ADS-B-only positions, fit a horizon-edge model with a weakly jammed sector, calibrate a 95% region with persistence-aware simulations, and cross-check with horizon crossings",
-      "version": "0.2.0",
+      "description": "Locate a GPS/GNSS jammer from which aircraft lost GPS integrity in ADS-B data: find interference bursts and label them with NOTAM windows, label aircraft from ADS-B Exchange-style snapshots with jammed aircraft placed by dead reckoning, fit one model for strong and weak jammers (radio horizon, power limit, a weakly jammed sector), calibrate a 95% region by simulation, and cross-check with a no-sector refit, a refit that scores the moments aircraft lost and regained GPS, a two-source test and horizon crossings",
+      "version": "0.3.0",
       "source": "./",
       "strict": false,
       "skills": [

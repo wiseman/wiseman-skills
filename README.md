@@ -213,26 +213,32 @@ aircraft lost GPS and which didn't:
 
 - **Find bursts** — per-minute counts of aircraft with degraded GPS integrity over an area
   and date range, with bursts labelled by NOTAM or other schedule windows.
-- **Label aircraft** — from ADS-B Exchange-style snapshots, take the aircraft that were
-  healthy before the burst and mark each one as lost or healthy at every snapshot, using the
-  receiver-side `gpsOkBefore` marker. Jammed aircraft are positioned from their own ADS-B
-  tracks, not from MLAT, which can be wrong by tens of miles.
-- **Fit the source** — a horizon-edge model finds the source position: inside the jammer's
-  reach a fixed share of aircraft lose GPS, beyond it almost none do, the reach sits near the
-  radio horizon, and one range of bearings may be jammed weakly. Simulations that keep each
-  aircraft's state through the burst set a 95% region and check that it covers the true
-  source. An older logistic model is kept for comparison and for questions about height.
-- **Weak or long-lasting jammers** — a distance model, fitted in 10-minute blocks and
-  calibrated the same way, for jammers whose effect fades well inside the horizon, with a
-  comparison that picks the better model on the same data. Labelling by each aircraft's
-  state handles jamming that stays on for hours.
-- **Horizon-crossing check** — an independent estimate from aircraft that lost GPS while
-  climbing or regained it while descending through the jammer's edge.
+- **Label aircraft** — from ADS-B Exchange-style snapshots, mark each aircraft as affected
+  or healthy at every snapshot for the whole event, using the receiver-side `gpsOkBefore`
+  marker. Jammed aircraft are placed by dead reckoning from the speed and track they keep
+  reporting, not from MLAT, which can be wrong by tens of miles. Works for bursts and for
+  jamming that stays on for hours.
+- **Fit the source** — one model covers strong and weak jammers: the reach is the smaller
+  of a power limit and the radio horizon, a share of aircraft inside it lose GPS, and one
+  range of bearings may be jammed weakly. A model-free map of the affected share is there
+  to check the fit against.
+- **Calibrate** — simulations on the real tracks (each aircraft with its own
+  susceptibility, measured flicker and recovery lag, position error, and a jammer that is
+  not the same in every direction) set a 95% region and check that it covers the true
+  source.
+- **Cross-checks** — a refit with no weak sector (to show whether the answer depends on
+  the jammer being directional), a refit that also scores the moments aircraft lost and
+  regained GPS (a second estimate from the same labels; in tests it did not tighten any
+  well-located fit), a two-source test, and horizon crossings.
 - **Interpretation notes** — what went wrong in earlier versions and how to avoid
-  overclaiming, from US range tests off California, an unannounced burst over the North
-  Sea, UK events and Baltic jamming, with a log of how the method has changed.
+  overclaiming, from US range tests, an unannounced burst over the North Sea, UK events
+  and Baltic jamming, with a log of how the method has changed and a record of tests
+  against known or nominal sources.
 
 The location is inferred through a model, not measured, and the skill reports it that way.
+In tests it found the right area for a strong jammer, but its regions were too small for
+weak, directional or multiple jammers: see the test record in the skill's
+`references/method.md`.
 
 ### Prerequisites
 
@@ -245,7 +251,8 @@ The location is inferred through a model, not measured, and the skill reports it
 - **Finding bursts** uses the [HEXBIRD](https://hexbird.io) HTTP API, with a token from
   HEXBIRD's MCP tool `issue_http_api_token`. Without it, bring per-minute counts of
   degraded aircraft from another source.
-- A full fit takes 1–2 hours per burst on a laptop with several cores.
+- A full fit with calibration takes 30–60 minutes per event on a laptop with several cores
+  (0.5–1 GB of memory per worker).
 
 ### Install
 

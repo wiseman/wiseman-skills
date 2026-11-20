@@ -17,6 +17,6 @@ if __name__ == '__main__':
     root, date, t0, t1 = sys.argv[1:5]
     fs = [f for f in sorted(glob.glob(f'{root}/{date}/*.json.bz2')) if t0 <= f[-15:-9] < t1][::2]
     A, B = set(), set()
-    with ProcessPoolExecutor(8) as ex:
+    with ProcessPoolExecutor(3) as ex:
         for a, b in ex.map(one, fs, chunksize=8): A |= a; B |= b
     json.dump(dict(window=[t0, t1], files=len(fs), ok_nacp=sorted(A), ok_nic=sorted(B)), sys.stdout)
