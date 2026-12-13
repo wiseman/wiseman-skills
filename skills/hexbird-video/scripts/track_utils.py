@@ -9,6 +9,7 @@ two data.js builds track by track:
 
     uv run scripts/track_utils.py compare OLD_data.js NEW_data.js
 """
+
 from __future__ import annotations
 
 import argparse
@@ -218,9 +219,9 @@ def _at_times(track, times, gap_sec):
     t = np.asarray(track["t"], dtype=float)
     if not np.all(np.diff(t) > 0):
         raise ValueError("Track times must increase")
-    i = np.searchsorted(t, times).clip(1, len(t)-1)
-    valid = np.isin(times,t) | ((times > t[0]) & (times < t[-1]) & (t[i]-t[i-1] <= gap_sec))
-    return valid, *inv_norm_xy(np.interp(times,t,track["x"]), np.interp(times,t,track["y"]))
+    i = np.searchsorted(t, times).clip(1, len(t) - 1)
+    valid = np.isin(times, t) | ((times > t[0]) & (times < t[-1]) & (t[i] - t[i - 1] <= gap_sec))
+    return valid, *inv_norm_xy(np.interp(times, t, track["x"]), np.interp(times, t, track["y"]))
 
 
 def max_shift_nm(old_track: dict, new_track: dict, gap_sec: float = 120.0) -> float | None:
@@ -228,16 +229,18 @@ def max_shift_nm(old_track: dict, new_track: dict, gap_sec: float = 120.0) -> fl
     if not len(old_track["t"]) or not len(new_track["t"]):
         return None
     times = np.union1d(old_track["t"], new_track["t"])
-    a, loa, la = _at_times(old_track,times,gap_sec)
-    b, lob, lb = _at_times(new_track,times,gap_sec)
+    a, loa, la = _at_times(old_track, times, gap_sec)
+    b, lob, lb = _at_times(new_track, times, gap_sec)
     if not (a & b).any():
         return None
-    dlon = (lob-loa+180)%360-180
-    disp = np.hypot(lb-la,dlon*np.cos(np.radians((la+lb)/2))) * 60
+    dlon = (lob - loa + 180) % 360 - 180
+    disp = np.hypot(lb - la, dlon * np.cos(np.radians((la + lb) / 2))) * 60
     return float(disp[a & b].max())
 
 
-def compare_data_js(old_path: str | Path, new_path: str | Path, groups: Iterable[str] = ("tracks", "holds")) -> list[str]:
+def compare_data_js(
+    old_path: str | Path, new_path: str | Path, groups: Iterable[str] = ("tracks", "holds")
+) -> list[str]:
     """Compare two data.js files and return human-readable summary lines."""
     old, new = load_data_js(old_path), load_data_js(new_path)
     lines: list[str] = []

@@ -3,6 +3,7 @@
 Run from the repository root with:
   uv run --with numpy python -m unittest tests/test_hexbird_video.py -v
 """
+
 import importlib.util
 import json
 import math
@@ -99,19 +100,20 @@ class TestTrackUtils(unittest.TestCase):
 
     def test_audit_lost_fix_and_gaps(self):
         def track(t, lat):
-            x,y = self.tu.norm_xy(np.zeros(len(t)), lat)
-            return dict(t=t,x=x.tolist(),y=y.tolist())
-        a = track([0,10,20,30,40],[0,.01,.03,.03,.04])
-        b = track([0,10,30,40],[0,.01,.03,.04])
-        self.assertAlmostEqual(self.tu.max_shift_nm(a,b), .6, places=5)
-        c = track([100,110,300,310,500,510],[0,.01,.03,.06,.08,.09])
-        self.assertIsNone(self.tu.max_shift_nm(a,c))
+            x, y = self.tu.norm_xy(np.zeros(len(t)), lat)
+            return dict(t=t, x=x.tolist(), y=y.tolist())
+
+        a = track([0, 10, 20, 30, 40], [0, 0.01, 0.03, 0.03, 0.04])
+        b = track([0, 10, 30, 40], [0, 0.01, 0.03, 0.04])
+        self.assertAlmostEqual(self.tu.max_shift_nm(a, b), 0.6, places=5)
+        c = track([100, 110, 300, 310, 500, 510], [0, 0.01, 0.03, 0.06, 0.08, 0.09])
+        self.assertIsNone(self.tu.max_shift_nm(a, c))
         self.assertIsNone(self.tu.jitter_kt(c))
         with tempfile.TemporaryDirectory() as td:
-            f,g = Path(td,"a"),Path(td,"b")
-            f.write_text(json.dumps({"tracks":{"lost":a}}))
+            f, g = Path(td, "a"), Path(td, "b")
+            f.write_text(json.dumps({"tracks": {"lost": a}}))
             g.write_text("{}")
-            self.assertIn("tracks/lost REMOVED",self.tu.compare_data_js(f,g))
+            self.assertIn("tracks/lost REMOVED", self.tu.compare_data_js(f, g))
 
     def test_compare_data_js(self):
         t = np.arange(0.0, 100.0, 5.0)
