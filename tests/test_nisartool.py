@@ -159,6 +159,51 @@ class NisarTests(unittest.TestCase):
         self.assertEqual(nt.parse_name(name('X05010'))['release'], 'beta')
         self.assertEqual(nt.parse_name(name('P05023'))['release'], 'provisional')
         self.assertEqual(nt.parse_name(name('X05026'))['release'], 'provisional')
+        self.assertEqual(nt.parse_name(name('P05036'))['release'], 'validated')
+
+    def test_scenes_searches_the_validated_collection(self):
+        args = SimpleNamespace(lat=59.22, lon=20.64, start='2026-11-19', end='2026-11-24', release='any', all_modes=False)
+        with mock.patch.object(nt, 'cmr', return_value=[]) as cmr, contextlib.redirect_stdout(io.StringIO()):
+            nt.cmd_scenes(args)
+        asked = [n for call in cmr.call_args_list for n in call.args[0].get('short_name[]', [])]
+        for name in ('NISAR_L2_GCOV_V1', 'NISAR_L2_GCOV_PROVISIONAL_V1', 'NISAR_L2_GCOV_BETA_V1', 'NISAR_L0B_RRSD_V1'):
+            self.assertIn(name, asked)
+
+    def test_scenes_shows_a_pass_in_both_filtered_collections_once_as_validated(self):
+        prov = 'NISAR_L2_PR_GCOV_029_118_A_171_2005_DHDH_A_20260902T102509_20260902T102543_P05023_N_F_J_001'
+        val = prov.replace('P05023', 'P05036')
+        args = SimpleNamespace(lat=-13.09, lon=-69.28, start='2026-09-02', end='2026-09-02', release='any', all_modes=False)
+        out = io.StringIO()
+        with mock.patch.object(nt, 'cmr', return_value=[{'title': prov}, {'title': val}]), contextlib.redirect_stdout(out):
+            nt.cmd_scenes(args)
+        self.assertIn(val, out.getvalue())
+        self.assertNotIn(prov, out.getvalue())
+        self.assertIn('VALIDATED', out.getvalue().splitlines()[0])
+        self.assertIn('1 pass(es)', out.getvalue())
+
+    def test_scenes_lists_recent_raw_only_passes_and_only_counts_old_ones(self):
+        import datetime as dt
+        now = dt.datetime.now(dt.timezone.utc)
+        stamp = lambda t: t.strftime('%Y%m%dT%H%M%S')
+        raw = lambda track, t: f'NISAR_L0_PR_RRSD_036_{track}_A_148S_{stamp(t)}_{stamp(t + dt.timedelta(minutes=5))}_P05036_F_J_001'
+        t_done, t_new, t_old = now - dt.timedelta(days=2), now - dt.timedelta(days=1), now - dt.timedelta(days=30)
+        done = (f'NISAR_L2_PR_GCOV_036_071_A_032_2005_DHDH_A_{stamp(t_done + dt.timedelta(minutes=4))}_'
+                f'{stamp(t_done + dt.timedelta(minutes=5))}_P05036_N_F_J_001')
+        def fake(params):
+            if 'NISAR_L0B_RRSD_V1' in params['short_name[]']:
+                return [{'title': raw('071', t_done)}, {'title': raw('100', t_new)}, {'title': raw('109', t_old)}]
+            return [{'title': done}]
+        args = SimpleNamespace(lat=59.22, lon=20.64, start=t_old.strftime('%Y-%m-%d'), end=now.strftime('%Y-%m-%d'), release='any', all_modes=False)
+        out = io.StringIO()
+        with mock.patch.object(nt, 'cmr', side_effect=fake), contextlib.redirect_stdout(out):
+            nt.cmd_scenes(args)
+        text = out.getvalue()
+        self.assertIn('Imaged but not processed yet', text)
+        self.assertIn(raw('100', t_new), text)
+        self.assertNotIn(raw('071', t_done), text)      # its image product is listed
+        self.assertNotIn(raw('109', t_old), text)       # too old to be waiting for processing
+        self.assertIn('1 raw recording(s) more than 5 days old', text)
+        self.assertIn('1 pass(es) with image products, 1 with raw data only', text)
 
     def test_scenes_keeps_latest_product_counter(self):
         old, new = GRANULE, GRANULE[:-3] + '002'
@@ -292,6 +337,14 @@ class NisarTests(unittest.TestCase):
         with mock.patch.object(nt, 'cmr', return_value=entries):
             got = sorted(n for n, _ in nt.find_rrsd(GRANULE))
         self.assertEqual(got, sorted([mk(*a, '002')['title'], mk(*b, '001')['title']]))
+
+    def test_find_rrsd_prefers_the_validated_copy_of_a_raw_acquisition(self):
+        mk = lambda crid: {'title': f'NISAR_L0_PR_RRSD_010_005_A_018S_20260109T125000_20260109T125130_{crid}_F_J_001',
+                           'links': [{'href': f'https://x/NISAR_L0_PR_RRSD_010_005_A_018S_20260109T125000_20260109T125130_{crid}_F_J_001.h5'}]}
+        with mock.patch.object(nt, 'cmr', return_value=[mk('P05023'), mk('P05036')]) as cmr:
+            got = [n for n, _ in nt.find_rrsd(GRANULE)]
+        self.assertEqual(got, [mk('P05036')['title']])
+        self.assertEqual(cmr.call_args.args[0]['short_name[]'], nt.RRSD_SHORT)
 
 
 if __name__ == '__main__':

@@ -9,8 +9,9 @@ description: >-
   NACp/NIC degradation. Also use it to find GPS-interference bursts in an area over a date range and label them with
   NOTAM windows. Covers ADS-B Exchange snapshot labelling (gpsOkBefore, ADS-B-only positions, no MLAT, jammed
   aircraft placed by dead reckoning), one model for strong and weak jammers (radio horizon, power limit, a weakly
-  jammed sector), bursts and jamming that lasts hours, simulation-based calibration, cross-checks, the record of
-  tests against known sources, and the traps that made earlier versions mislocate sources.
+  jammed sector), bursts and jamming that lasts hours, simulation-based calibration, cross-checks, looking for the
+  jammer's interference signature in satellite radar (NISAR), the record of tests against known sources, and the
+  traps that made earlier versions mislocate sources.
 ---
 
 # GPS jammer geolocation from ADS-B
@@ -101,9 +102,28 @@ found flaws in the labelling and calibration: `references/evolution.md` records 
      should switch at about the fitted edge, except inside the weak sector.
    - Per-aircraft checks of the aircraft that most favour one position over another; look for bad positions.
    - Repeat events: fit each day or burst separately. The scatter between them is the honest measure of precision.
-5. **Candidates**: ADS-B aircraft near the fit (patrol, military, exercise traffic; save the queries and results), ship
-   positions (AIS, or published screenshots georeferenced from their graticule), and satellite passes during the burst
-   (the `sentinel-aircraft-ships` skill; Sentinel-1 ship detection, NISAR interference).
+5. **Satellite interference signatures.** Always look. A radar satellite that hears the jammer measures it directly
+   and independently of ADS-B; it is the only evidence here that does not come from the same labels as the fit. Use
+   the `sentinel-aircraft-ships` skill ("GPS jammers" in its `references/rfi.md`).
+   - NISAR (L-band) hears GPS L2 (1227.6 MHz), not L1. A jammer shows as a blob tens of km across and a line near
+     1227.6 MHz in the filter record. Sentinel-1 (C-band) does not hear GPS; use it for ships only.
+   - Search every day of the event and the days either side, not only the bursts you fitted, and a point in the
+     middle of your fits: `nisartool.py scenes LAT LON START END`. The blob shows only when the source is inside
+     the image. NISAR passes at night and at dusk, when few aircraft fly, so a pass often falls where ADS-B is weakest.
+   - Image products appear 2 to 3 days after a pass. `scenes` lists passes with raw data only. Search again 3 days
+     after the event, and never write "no NISAR pass" for a date less than 3 days old (22 Nov 2026: we wrote that,
+     and the pass of 02:51Z was published 56 hours later with the jammer in it).
+   - Run the same track's earlier passes (12 days apart) as a baseline: a new source has no blob and no line there.
+   - Comparing a blob with the fits: put them in time order and work out the speed a ship would need between the
+     blob and the fits before and after it. Fits made at other times need not contain the blob, so don't count how
+     many regions hold it unless the source is known to be fixed. Then look for ships inside the blob (radar
+     targets, AIS at the moment it was imaged).
+   - If no pass covers the area, say so, with the dates and area searched.
+6. **Candidates**: ADS-B aircraft near the fit (patrol, military, exercise traffic; save the queries and results), ship
+   positions (AIS, or published screenshots georeferenced from their graticule), and Sentinel-1 ship detection on
+   passes near the burst (the `sentinel-aircraft-ships` skill). Check which AIS classes your feed carries: some
+   (Finland's Digitraffic) are Class A only, so small and uncrewed craft are missing and "no AIS match" means no
+   Class A match.
 
 ## Reporting rules
 
@@ -121,6 +141,9 @@ found flaws in the labelling and calibration: `references/evolution.md` records 
 - Keep the broad judgment (for example "at sea level, 80-110 NM north of a coast") separate from the precise region,
   and attach low confidence to the precise position unless independent evidence supports it.
 - If the model or method changed after a candidate (a ship, aircraft or platform) became known, say so plainly.
+- Say whether satellite radar was searched for the jammer's signature, over which dates, and what it showed. A NISAR
+  blob shows a transmitter on GPS L2; that it also jams L1 is an inference from ADS-B. Its centre has been within
+  about 8 km of known radars, but that has not been tested on a jammer.
 - Mark measured counts (for example "0 of 372 aircraft beyond the horizon were affected at 17:09Z") separately from
   model values, and name the snapshots they come from.
 - Heights: the fit tries only the source heights you give it. Do not write "the jammer was airborne" from this method.

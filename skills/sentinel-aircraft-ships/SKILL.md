@@ -264,8 +264,8 @@ When it helps: Sentinel-1C and 1D pass near 06:00 (descending) and 18:00 (ascend
 time, never at Sentinel-2's ~10:30, and see a place every 1-3 days. Use it when Sentinel-2 is
 cloudy or dark, or for a ship's position at dawn or dusk (with Sentinel-2, a track across the
 day). It can't confirm a Sentinel-2 sighting at the same moment. NISAR also passes near 06:00 and
-18:00, so the two radars can see a place within an hour of each other (44 min apart at Anaheim on
-14 Oct 2026): use one to confirm a short-lived object in the other. Passes appear ~4 h after
+18:00, so the two radars can see a place within an hour or two of each other (44 min apart at
+Anaheim on 14 Oct 2026; 2 h 15 min at 59N in the Baltic on 22 Nov 2026): use one to confirm a short-lived object in the other. Passes appear ~4 h after
 imaging; `scenes` also lists ones so far only on Copernicus Data Space.
 
 Reading it:
@@ -396,7 +396,7 @@ for small boxes, fixed-object and ghost flags, and calibrated radar values.
 ## NISAR (L-band radar): parked aircraft, sites, interference
 
 ```
-nisartool.py scenes LAT LON START END [--release any|provisional|beta]   # passes; no login needed
+nisartool.py scenes LAT LON START END [--release any|validated|provisional|beta]   # passes; no login needed
 nisartool.py crop LAT LON SIZE_M GRANULE [GRANULE ...] [--gcov] [--looks 10] [--markers CSV]   # north-up HH, HV, HV-HH
 nisartool.py blobs LAT LON GRANULE [--size-km 120] [--max 3] [--min-db 6] [--pol HV|HH]   # interference blobs and where they centre
 nisartool.py rfimeta GRANULE [--pol HV] [--height M] [--tone-frac 0.05]   # what NISAR's RFI filter flagged; rough ground positions
@@ -408,12 +408,25 @@ GRANULE is a name from `scenes` (any of GCOV, GSLC, RSLC; each command switches 
 `references/nisar.md` before aircraft or site work and `references/rfi.md` before interference
 work: they hold the modes, releases, accuracy and traps. Key points:
 - Pixels: 5 m (GSLC) in the 40 MHz mode over North America and parts of Asia; 10 x 5 m elsewhere on
-  land. Passes near 06:00 and 18:00 local solar time, about twice per 12 days per area.
-- Two releases: BETA (a subset of passes Oct 2025-Jan 2026: uncalibrated, nothing removed by the
-  RFI filter) and PROVISIONAL (every pass from 17 June 2026 plus selected frames back to Oct 2025:
-  calibrated, RFI filtered; no data 27 Jul-10 Aug 2026). The filter removes radar blobs from images
-  but not always-on broadband interference (Kaliningrad, Vladivostok); its record stays in RSLC and
-  shows that a removed emitter was there and its frequency, but places it only roughly (tens of km).
+  land. Passes near 06:00 and 18:00 local solar time at low latitudes (ascending about 04:15 at 59N),
+  about twice per 12 days per area.
+- Three releases: BETA (a subset of passes Oct 2025-Jan 2026: uncalibrated, nothing removed by the
+  RFI filter), PROVISIONAL (17 June-21 Oct 2026 plus selected frames back to Oct 2025) and VALIDATED
+  (every pass since 21 Oct 2026, being back-filled to Sep 2025). The last two are calibrated and RFI
+  filtered; `scenes` shows a pass held in both once, as VALIDATED. No data 27 Jul-10 Aug 2026. The
+  filter removes radar blobs from images but not always-on interference (Kaliningrad, Vladivostok,
+  the Baltic GPS L2 jammer of Nov 2026); its record stays in RSLC and shows that a removed emitter
+  was there and its frequency, but places it only roughly (tens of km).
+- Image products appear 2-3 days after a pass (56 hours in the one case timed); raw data within
+  hours. `scenes` lists a pass that has only raw data so far under "Imaged but not processed yet".
+  Never report "no NISAR pass" for a date less than 3 days old unless that list is empty too, and
+  run `scenes` again later. On 22 Nov 2026 we recorded "no NISAR pass" over the northern Baltic;
+  the pass of 02:51Z was published 56 hours later and showed the jammer.
+- GPS jammers: NISAR hears GPS L2 (1227.6 MHz) but not L1, the band aircraft and ships use. One
+  case so far (northern Baltic, 22 Nov 2026): a 35 km blob that survived the filter, and in
+  `rfimeta` a band about 1.5 MHz wide centred on 1227.6 MHz. The recipe (baseline passes, ADS-B at
+  the pass time, comparing with ADS-B fits made at other times, ships inside the blob) is in
+  `references/rfi.md` under "GPS jammers".
 - Parked aircraft: rows of large aircraft in the open are visible; aircraft at gates are lost in
   building glare; a lone aircraft is a bright spot among other bright spots. Detection rates have
   not been measured, and there is no trained detector for it: published SAR aircraft models
@@ -462,7 +475,8 @@ Whole-tile aircraft detector (`flying41.py`): 8 tiles in one region (two passes)
 whose coverage there is thin; few turboprops and light aircraft, none over high or desert ground.
 
 NISAR: raw-data fixes tested on 8 FAA ARSR-4 radars (one pass each) and the FAA radar at Boron
-(4 passes); the continuous-interference mode has no ground truth. Blob localization tested on 14 US
+(4 passes); the continuous-interference mode has no ground truth, and neither does the one GPS L2
+jammer case (Baltic, Nov 2026: blob only). Blob localization tested on 14 US
 radars (one pass each) and one Arctic site; the RFI record's ground mapping is rough (11-97 km for the
 strongest hotspot at 4 radars, 0.6-22 km over 48 passes at Boron). Aircraft work is
 visual, at three sites, with no per-aircraft detection rates. Data needs an Earthdata Login. See

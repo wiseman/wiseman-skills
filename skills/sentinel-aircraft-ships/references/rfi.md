@@ -43,10 +43,10 @@ images, "glows", "blobs" or "streaks" in SAR, or the NISAR RFI filter.
   the image, but whether an emitter shows still depends on its frequency, whether it was transmitting
   toward the satellite, its strength, the geometry and the background: only 11 of 40 ARSR-4 sites
   showed a clear blob. No blob does not mean no transmitter.
-- PROVISIONAL (every pass from 17 June 2026, plus selected frames back to Oct 2025): the filter
-  was turned on with CRID P05023. The RSLC names the algorithm
+- PROVISIONAL and VALIDATED (every pass from 17 June 2026, plus earlier frames; VALIDATED took over
+  on 21 Oct 2026, see `nisar.md`): the filter was turned on with CRID P05023. The RSLC names the algorithm
   (`processingInformation/algorithms/rfiMitigation`, printed by `rfimeta`). It was `tone-rank` in
-  every product we checked, dithered and fixed-PRF; the CRID notes also mention an ST-EVD method
+  every product we checked, dithered and fixed-PRF, PROVISIONAL and VALIDATED (P05036); the CRID notes also mention an ST-EVD method
   for dithered-PRF mode, so check the name before applying the description below. ASF: the filter
   "underperforms in some places by leaving residual RFI, or overperforms by removing features in
   high contrast areas". Tone-rank works on raw echoes before imaging. In blocks of 512 pulses
@@ -55,10 +55,11 @@ images, "glows", "blobs" or "streaks" in SAR, or the NISAR RFI filter.
   median), and fills them from the neighbouring pulses.
 - It suppresses tones, pulsed radars and frequency hoppers. In same-pass comparisons, radar blobs at
   Ajo, San Clemente Island, Melbourne, Key West and Riverhead were no longer visible. So: to find
-  radars in PROVISIONAL products, use the filter's record (`rfimeta`), not the image.
+  radars in filtered (PROVISIONAL, VALIDATED) products, use the filter's record (`rfimeta`), not the image.
 - It struggles with interference spread across the band and present in every pulse (always-on
   broadband noise): that raises the median, so little is flagged. Blobs over Kaliningrad (during
-  GPS jamming) and Vladivostok survive in PROVISIONAL images. A surviving blob is consistent with
+  GPS jamming) and Vladivostok survive in PROVISIONAL images, and a narrowband GPS L2 jammer in the
+  Baltic survived in a VALIDATED one although the filter flagged it ("GPS jammers" below). A surviving blob is consistent with
   such a source but does not prove a jammer: corroborate with ADS-B GPS-quality reports (Hexbird
   NACp queries, or the gps-jammer-geolocation skill if available).
 - The record is in the RSLC product under `metadata/RFI/frequency{A,B}/{pol}/raw*/`: `hitCount`
@@ -114,7 +115,8 @@ emitter. A fit of that hump over many pulses (common beam shape, free gain per p
 slant range. The emitter's power over time (the azimuth envelope) gives when the beam crossed it,
 and with the Doppler centroid from the pass's RSLC, the along-track position. The height comes
 from the Copernicus DEM. The RFI filter acts only on processed products, so this works on every
-PROVISIONAL pass that has raw data (RRSD, public 2-10 h after the pass).
+filtered pass that has raw data (RRSD, public 2-10 h after the pass). It also needs the pass's RSLC
+name, which appears 2-3 days after the pass.
 
 - `rawfix LAT LON GRANULE [GRANULE ...]`: LAT LON only chooses what to read. It should be within
   about 10 km of slant range and a few seconds of beam time: an `rfimeta` hotspot or a blob centre is
@@ -155,11 +157,12 @@ PROVISIONAL pass that has raw data (RRSD, public 2-10 h after the pass).
 ## Workflows
 
 **Is there a transmitter near X, and where exactly?**
-1. `nisartool.py scenes` over X. Recent passes are PROVISIONAL (filtered); BETA (unfiltered images)
-   covers only some passes before 20 Jan 2026.
-2. Is something there? On PROVISIONAL passes run `rfimeta`: hotspots give time, range, main
+1. `nisartool.py scenes` over X. Recent passes are VALIDATED or PROVISIONAL (both filtered); BETA
+   (unfiltered images) covers only some passes before 20 Jan 2026. Image products come 2-3 days
+   after a pass: `scenes` lists newer passes as raw data only.
+2. Is something there? On filtered passes run `rfimeta`: hotspots give time, range, main
    frequency and a rough ground position. On BETA passes run `blobs`. Always-on broadband sources
-   also survive as blobs in PROVISIONAL images.
+   also survive as blobs in filtered images.
 3. Where is it? `rawfix` with the hotspot or blob as LAT LON, on two or more passes from both
    directions if you can. Report the fix, the tested accuracy (above) and any warnings. Without raw
    data (some early passes), fall back to the blob's brightest point (and centre if the blob fits)
@@ -201,11 +204,63 @@ PROVISIONAL pass that has raw data (RRSD, public 2-10 h after the pass).
 **Is this jamming?** Radar sees a transmitter, not its purpose. Combine a blob with independent
 evidence: ADS-B NACp/NIC degradation at the same time and place, NOTAMs for GPS tests, known sites.
 Earlier attempts to locate jammers from SAR streak geometry were off by 10-178 km (Kaliningrad,
-Shiraz); the NISAR blob centre is the better method.
+Shiraz); the NISAR blob centre is the better method. For a GPS jammer, follow the next section.
+
+## GPS jammers
+
+NISAR's main band holds GPS L2 (1227.6 MHz) in the 20, 40 and 77 MHz modes. It does not hold L1
+(1575.42 MHz), which aircraft and ships use, so a NISAR blob shows an L2 transmitter. Say that a
+jammer that also covers L1 is an inference from the ADS-B or AIS evidence, not from the radar.
+
+One case so far, with no surveyed position: the northern Baltic, 22 Nov 2026 02:51Z (track 71
+ascending, 20+5 MHz, VALIDATED), found by @puca.bsky.social during two days of GPS jamming over
+Stockholm. Numbers are in `validation.md`. What it looked like:
+- `blobs` (HV): one blob over open sea, 14.6 dB above background, 37 x 33 km within 3 dB of its
+  peak, not cut by the image edge. It survived the filter.
+- `rfimeta`: the flagged share by frequency had a hump about 1.5 MHz wide centred on 1227.6 MHz, and
+  the level hotspot (+12 dB) was at the blob. The middle of the hump (1227.1 to 1228.1 MHz) was
+  printed under "tones flagged across the whole pass", because the jammer was flagged in more than
+  5% of pulses over the whole pass and the tone exclusion took it out. The hotspots' main frequencies
+  were then the hump's shoulders (1226.98, 1228.23 MHz). So read `tones_everywhere_MHz` first: values
+  near 1227.6 MHz are the signal, not a background tone. The usual background tones are 1233.1,
+  1239.0, 1293.5 and 1296.0 MHz.
+
+Recipe:
+1. Baseline. Run `blobs` and `rfimeta` on 2 to 4 earlier passes of the same track and frame (12 days
+   apart; a long `scenes` period lists them). A new source has no blob and no 1227.6 MHz line on
+   them. Small HV "blobs" of 7 to 9 dB over forested islands and coasts appear on every pass at the
+   same place: they are land, not interference.
+2. Other passes that week. `rfimeta` showed no 1227.6 MHz line when the source was outside the
+   frame: on a pass 200 km to the west during the jamming, and on the next frame of the same pass,
+   85 km along track. A quiet record away from the source says nothing about it.
+3. ADS-B at the pass time. NISAR passes at night at these latitudes and few aircraft fly. List each
+   aircraft within about 300 km for the 30 minutes either side and whether it lost GPS (NACp below 6),
+   then run the same count for the same half hour on a week or two of ordinary nights. Without that
+   baseline the count means nothing: over the northern Baltic at 02:30Z, 50 of 75 aircraft had NACp
+   below 6 on 14 ordinary nights (airliners at cruise arriving from Russian airspace), so "3 of 4 lost
+   GPS" at the pass was the usual share, not a sign of the jammer. We first reported it as one.
+4. ADS-B fits (gps-jammer-geolocation skill) are made at other times, and a jammer on a ship moves.
+   Don't count how many fitted regions contain the blob as a test of the fits unless the source is
+   known to be fixed. Put the blob and the fits in time order and work out the speed needed between
+   the blob and the fits before and after it (region edge to blob, allowing the blob's ~8 km). In
+   this case 4 of 15 regions held the blob centre, yet every step needed under 10 kt.
+5. Ships. Check AIS at the moment the blob was imaged (the level hotspot's time in `rfimeta`, added
+   to the pass start), run Sentinel-1 `ships` on passes within hours, and look for targets in the
+   NISAR image itself. Interference raised the HH floor to about -11 dB and a 4 km `crop` showed only
+   speckle, but averaging found a ship-sized target: take GSLC HH power, average it into about 30 m
+   cells (18 looks at 10 x 5 m), divide by the median over about 1.5 km, and keep groups of two or
+   more adjacent cells above +6 dB. In a 24 x 24 km box the speckle reached +5.2 dB at the 99.99th
+   percentile and single cells up to +6.6 dB; the one real target was +11.4 dB over 3 cells. There
+   is no command for this yet and it has been used once (script: `sat/nisar/hh_targets.py` in the
+   aircraft-incidents directory `20261121-stockholm-gps-jamming`). A target with no AIS match is
+   unexplained; it is not shown to be the transmitter.
+6. `rawfix --kind noise` could refine the position but streams tens of GB and is untested on a known
+   transmitter. The blob centre's tested accuracy (about 8 km) comes from pulsed radars, not jammers.
 
 ## Reporting
 
-- Say which satellite, pass time (Z), direction, release (BETA unfiltered / PROVISIONAL filtered).
+- Say which satellite, pass time (Z), direction, release (BETA unfiltered / PROVISIONAL or VALIDATED
+  filtered).
 - Give positions with the method and its tested accuracy ("raw-data fix; single-pass fixes were
   0.1-2.7 km from 8 known radars" or "brightest point of the blob; within ~8 km of known radars in 13
   of 14 tests"), not more precision than that.

@@ -10,6 +10,8 @@ NASA-ISRO SAR, launched 30 July 2025. The L-band radar (24 cm wavelength) is the
 data in NASA's archive; S-band data (mostly over India) is on ISRO's Bhoonidhi portal. Left-looking
 (full Antarctic coverage, a gap around the North Pole), 240 km swath, 12-day repeat, dawn-dusk
 orbit: passes near 06:00 and 18:00 local solar time at low latitudes (`scenes` prints them).
+Further north the ascending pass comes earlier and the descending one later: ascending about 04:35
+at 55N and 04:15 at 59N, descending about 19:45 at 60N (Baltic, Nov 2026).
 Each observation area is planned about twice per 12 days (one ascending, one descending), more
 where tracks overlap. The plan is reviewed every six months.
 
@@ -47,22 +49,32 @@ try the other pass direction or another cycle.
   Finest detail; use it for aircraft, ships and sites. `crop` uses it by default and averages to
   about 10 x 10 m. Don't compare dB values between a GSLC and a GCOV crop.
 - RSLC (L1): radar-geometry SLC. Its metadata holds the RFI filter's record (`rfimeta`).
-- RRSD (L0B raw echoes, 10-75 GB per granule): public from the PROVISIONAL release, 2-10 h after
+- RRSD (L0B raw echoes, 10-75 GB per granule): public from the PROVISIONAL release on, 2-10 h after
   the pass, also for some earlier passes. `rawfix` reads windows of it to locate emitters (`rfi.md`).
+  It is in two collections like the image products (VALIDATED since 21 Oct 2026); the tool searches both.
 - BETA (pre-calibration, CRIDs X05007-X05010): a subset of passes from 12 Oct 2025 to 20 Jan 2026
   (up to 8 per track), not every pass. Uncalibrated (compare brightness only within one channel of
   one image) and no RFI removed.
-- PROVISIONAL (CRID P05023 and higher, released 20 July 2026): calibrated, RFI filtered (tone-rank).
-  Every pass from 17 June 2026, products 36-72 h after the pass. Also "supplemental" time series
+- PROVISIONAL (CRID P05023, released 20 July 2026): calibrated, RFI filtered (tone-rank).
+  Every pass from 17 June to 21 Oct 2026, when it stopped; products came 36-72 h after the pass. Also "supplemental" time series
   for selected frames back to late Oct 2025: in CMR about 5,400 GCOV acquisitions on ~370
   track-frames, ~940 of which also exist as BETA (our count, Oct 2026). So PROVISIONAL can exist
   for a 2025 pass; `scenes` lists both.
-- The release comes from the CRID number, not its letter: some products in the PROVISIONAL
-  collection carry `X05026` and are RFI-filtered (we checked one).
+- VALIDATED (CRID P05036; collections with no release word in the name, such as `NISAR_L2_GCOV_V1`):
+  calibrated, RFI filtered (tone-rank in the product we checked). Every pass since 21 Oct 2026, and a
+  reprocessing of earlier passes back to 27 Sep 2025 that was about a quarter of the size of
+  PROVISIONAL on 24 Nov 2026 (45,600 GCOV granules against 163,700). A pass can be in both; the
+  names differ only in the CRID, and `scenes` shows the VALIDATED one. One pass timed: imaged 22 Nov
+  2026 02:51Z, in the catalogue 24 Nov 11:20Z (56 h). Its raw data and that of a pass 13 h old were
+  already there. `scenes` lists passes with raw data but no image products yet, so a missing pass
+  less than 3 days old may only be unprocessed.
+- The release comes from the CRID number, not its letter: BETA below 05023, PROVISIONAL 05023 to
+  05035, VALIDATED 05036 and higher. Some products in the PROVISIONAL collection carry `X05026` and
+  are RFI-filtered (we checked one).
 - **Permanent data gap: no data from 2026-07-27T22:03Z to 2026-08-10T00:55Z.**
 - A reprocessed acquisition reappears with a higher product counter (`_002`); `scenes` keeps the
   latest.
-- A validated reprocessing is expected to be complete by the end of 2026 and supersedes earlier
+- ASF expected the validated reprocessing to be complete by the end of 2026 and to supersede earlier
   versions. BETA may not stay online, so download what matters.
 - Urgent Response (UR) products (`_UR_` instead of `_PR_` in the name) appear 2-6 h after the pass
   for disasters, with forecast orbits and no ionospheric or tropospheric geolocation correction.
@@ -75,7 +87,8 @@ Every tool command accepts any product's name and switches to the product it nee
 
 ## Known issues that matter here
 
-PROVISIONAL (ASF, updated 30 July 2026):
+PROVISIONAL (ASF, updated 30 July 2026; we have not read ASF's notes for VALIDATED, so assume these
+still apply until checked):
 - The RFI filter sometimes leaves residual RFI and sometimes removes real features in high-contrast
   areas, which may affect bright targets such as aircraft.
 - At high latitudes ionospheric effects cause geolocation errors. Allow for them at Arctic sites
@@ -113,12 +126,14 @@ BETA (ASF, 27 Feb 2026), besides being uncalibrated:
 - Public browse PNGs (no login) cover whole frames:
   `https://nisar.asf.earthdatacloud.nasa.gov/BROWSE/<SHORT_NAME>/<GRANULE>/<GRANULE>_LATLON.png`
   for PROVISIONAL (also `_NATIVE.png` and single channels such as `_NATIVE_A_HVHV.png`, in the
-  product's map grid). BETA uses `<GRANULE>.png`. SHORT_NAME is e.g. `NISAR_L2_GCOV_PROVISIONAL_V1`.
+  product's map grid). VALIDATED uses the same names. BETA uses `<GRANULE>.png`. SHORT_NAME is e.g.
+  `NISAR_L2_GCOV_V1` (VALIDATED) or `NISAR_L2_GCOV_PROVISIONAL_V1`.
 - Map grids: UTM between 60°S and 60°N; polar stereographic north of 60°N (EPSG:3413: Helsinki,
   Rogachevo) and south of 60°S (EPSG:3031), rotated up to ~100° from north. `crop` resamples to
   north-up; if you read products yourself, do the same. GDAL 3.13+ reads NISAR HDF5 directly.
 - Citation: NASA asks for the dataset DOI, e.g. GCOV PROVISIONAL `10.5067/NIL2GCOV-P1`, GSLC
-  PROVISIONAL `10.5067/NIL2GSLC-P1`, GCOV BETA `10.5067/NIL2GCOV-B1`. Short credit on images:
+  PROVISIONAL `10.5067/NIL2GSLC-P1`, GCOV BETA `10.5067/NIL2GCOV-B1`, GCOV VALIDATED
+  `10.5067/NIL2GCOV-V1`, GSLC VALIDATED `10.5067/NIL2GSLC-V1`, RSLC VALIDATED `10.5067/NIL1RSLC-V1`. Short credit on images:
   "Contains NASA-ISRO NISAR data, NASA/JPL-Caltech/ISRO, distributed by ASF DAAC."
 
 ## Commands
@@ -169,7 +184,8 @@ short-lived object, check whether Sentinel-1 or the other NISAR direction passed
 NISAR and Sentinel-1 both pass near 06:00 and 18:00.
 
 Ships: same `crop`; L-band sees ships well at sea, but there is no NISAR ship detector here (use
-Sentinel-1 `ships` for detection). Open ocean is mostly `0005` (80 m, VV only), so ships far
+Sentinel-1 `ships` for detection). A ship inside an interference blob can be invisible in a `crop`
+and still be found by averaging: see "GPS jammers" in `rfi.md`. Open ocean is mostly `0005` (80 m, VV only), so ships far
 offshore may have no usable NISAR image. Sites and infrastructure: `crop` in GSLC; L-band
 penetrates vegetation and dry sand somewhat, so HV is bright over forest and dark over smooth
 pavement and water.
@@ -188,4 +204,5 @@ gap, latency), [PROVISIONAL known issues](https://nisar-docs.asf.alaska.edu/prov
 [S3 access](https://nisar-docs.asf.alaska.edu/aws-s3-access/) (browse bucket),
 [Worldview](https://nisar-docs.asf.alaska.edu/worldview/). Release notes per CRID:
 https://www.earthdata.nasa.gov/data/platforms/space-based-platforms/nisar/nisar-composite-release-id-crid.
-Mode and release counts, browse file names and DOIs come from our own CMR queries (Oct 2026).
+Mode and release counts, browse file names and DOIs come from our own CMR queries (Oct 2026); the
+VALIDATED collections, their CRID, dates, size and delay from CMR queries on 24 Nov 2026.

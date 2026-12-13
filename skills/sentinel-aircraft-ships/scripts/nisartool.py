@@ -8,7 +8,7 @@
 the interference record NISAR's RFI filter writes into each RSLC product, and locate an in-band
 emitter from the raw echoes (L0B RRSD) to about 2 km from one pass.
 
-  nisartool.py scenes LAT LON START END [--release any|provisional|beta] [--all-modes]
+  nisartool.py scenes LAT LON START END [--release any|validated|provisional|beta] [--all-modes]
   nisartool.py crop LAT LON SIZE_M GRANULE [GRANULE ...] [--gcov] [--looks M] [--markers CSV] [--out PNG]
   nisartool.py blobs LAT LON GRANULE [--size-km 120] [--max 3] [--min-db 6] [--pol HV|HH] [--out PNG]
   nisartool.py rfimeta GRANULE [--pol HV] [--height M] [--tone-frac 0.05] [--out PNG]
@@ -36,9 +36,14 @@ from scipy.interpolate import RegularGridInterpolator
 warnings.filterwarnings('ignore', category=RuntimeWarning)  # all-NaN blocks, log of zero
 CMR = 'https://cmr.earthdata.nasa.gov/search/granules.json'
 DATA = 'https://nisar.asf.earthdatacloud.nasa.gov'
-SHORT = {('GCOV', 'provisional'): 'NISAR_L2_GCOV_PROVISIONAL_V1', ('GCOV', 'beta'): 'NISAR_L2_GCOV_BETA_V1',
+# Three releases, each in its own CMR collection. VALIDATED (CRID P05036) took over forward processing when
+# PROVISIONAL stopped on 21 Oct 2026, and is being back-filled to 27 Sep 2025.
+RELEASES = ['validated', 'provisional', 'beta']
+SHORT = {('GCOV', 'validated'): 'NISAR_L2_GCOV_V1', ('GSLC', 'validated'): 'NISAR_L2_GSLC_V1', ('RSLC', 'validated'): 'NISAR_L1_RSLC_V1',
+         ('GCOV', 'provisional'): 'NISAR_L2_GCOV_PROVISIONAL_V1', ('GCOV', 'beta'): 'NISAR_L2_GCOV_BETA_V1',
          ('GSLC', 'provisional'): 'NISAR_L2_GSLC_PROVISIONAL_V1', ('GSLC', 'beta'): 'NISAR_L2_GSLC_BETA_V1',
          ('RSLC', 'provisional'): 'NISAR_L1_RSLC_PROVISIONAL_V1', ('RSLC', 'beta'): 'NISAR_L1_RSLC_BETA_V1'}
+REL_LABEL = {'validated': 'VALIDATED (RFI filtered)', 'provisional': 'PROVISIONAL (RFI filtered)', 'beta': 'BETA (no RFI filter)'}
 # polarisation code (first two letters for frequency A, next two for B) -> like-pol first, then cross-pol
 POLS = {'DH': ['HH', 'HV'], 'QP': ['HH', 'HV'], 'DV': ['VV', 'VH'], 'SH': ['HH'], 'SV': ['VV']}
 POSTING = {0: 'frequency B only, GCOV 80 m', 5: 'GSLC 40x5 m, GCOV 80 m', 20: 'GSLC 10x5 m, GCOV 20 m',
@@ -81,17 +86,19 @@ def cache_path(key):
 
 def parse_name(g):
     """Fields of a NISAR granule name (JPL D-102255): product, track, direction, frame, mode
-    (bandwidth of frequency A and B in MHz), polarisations, start time, release. ASF: PROVISIONAL
-    products have CRID 05023 or higher, BETA lower; the letter is not the release (X = experimental
-    build, and some X05026 products are in the PROVISIONAL collection, RFI-filtered)."""
+    (bandwidth of frequency A and B in MHz), polarisations, start time, release. The release comes
+    from the CRID number: BETA below 05023, PROVISIONAL 05023 to 05035, VALIDATED 05036 and higher
+    (every product in the validated collections was P05036 on 24 Nov 2026). The letter is not the
+    release (X = experimental build, and some X05026 products are in the PROVISIONAL collection,
+    RFI-filtered)."""
     p = g.split('_')
     if len(p) < 15 or p[0] != 'NISAR':
         die(f'{g}: not a NISAR granule name (they start NISAR_L2_PR_GCOV_...; get them from `scenes`)')
-    mode = p[8]
+    mode, crid = p[8], int(p[13][1:])
     return {'product': p[3], 'track': p[5], 'dir': 'ascending' if p[6] == 'A' else 'descending',
             'frame': p[7], 'bw_a': int(mode[:2]), 'bw_b': int(mode[2:]), 'pols': p[9],
             'start': dt.datetime.strptime(p[11], '%Y%m%dT%H%M%S').replace(tzinfo=dt.timezone.utc),
-            'release': 'beta' if int(p[13][1:]) < 5023 else 'provisional'}
+            'release': 'beta' if crid < 5023 else 'provisional' if crid < 5036 else 'validated'}
 
 
 def pols_of(g, freq='A'):
@@ -267,13 +274,18 @@ def read_markers(path, lat, lon, half_m):
 def cmd_scenes(a):
     start = a.start if 'T' in a.start else a.start + 'T00:00:00Z'
     end = a.end if 'T' in a.end else a.end + 'T23:59:59Z'
-    rels = ['provisional', 'beta'] if a.release == 'any' else [a.release]
+    rels = RELEASES if a.release == 'any' else [a.release]
     latest = {}  # a reprocessed acquisition appears again with a higher product counter (_002); keep the latest
     for e in cmr({'short_name[]': [SHORT[('GCOV', r)] for r in rels], 'point': f'{a.lon},{a.lat}', 'temporal': f'{start},{end}'}):
         g = e['title']
         if g.startswith('NISAR_') and g > latest.get(g[:-4], ''):
             latest[g[:-4]] = g
     rows = sorted(((g, parse_name(g)) for g in latest.values()), key=lambda r: r[1]['start'])
+    # The same acquisition can be in the PROVISIONAL and the VALIDATED collection (both RFI-filtered): keep the
+    # validated one. A BETA copy stays listed, because it is the only one with no RFI removed.
+    val = [(g.split('_')[4:10], n['start']) for g, n in rows if n['release'] == 'validated']
+    rows = [(g, n) for g, n in rows if not (n['release'] == 'provisional' and any(
+        k == g.split('_')[4:10] and abs((t - n['start']).total_seconds()) < 5 for k, t in val))]
     shown, last = 0, None
     for g, n in rows:
         if not a.all_modes and n['bw_a'] == 0:
@@ -297,10 +309,46 @@ def cmd_scenes(a):
         shown += 1
     if not shown:
         print('No NISAR GCOV granules over this point in that period (try --release any, a longer period, or --all-modes).')
-    print(f'\n{shown} pass(es). BETA: a subset of passes from Oct 2025 to Jan 2026, uncalibrated, no RFI removed. '
-          'PROVISIONAL: every pass from 17 Jun 2026 plus selected frames back to Oct 2025, calibrated and RFI-filtered; '
-          'no data 27 Jul-10 Aug 2026. Public browse image of a granule: '
-          f'{DATA}/BROWSE/<SHORT_NAME>/<GRANULE>/<GRANULE>_LATLON.png (PROVISIONAL) or <GRANULE>.png (BETA).')
+    raw_all = raw_without_products(a.lat, a.lon, start, end, rows) if a.release == 'any' else []
+    # Products follow the pass by 2-3 days. An older raw recording with no product over the point is not a
+    # pass waiting to be processed (short recordings at a swath edge, frames never made): count it, don't list it.
+    recent = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=5)
+    raw_only, raw_old = [r for r in raw_all if r[1] >= recent], [r for r in raw_all if r[1] < recent]
+    if raw_only:
+        print('\nImaged but not processed yet (raw data only; the image products usually follow 2-3 days after the pass, '
+              'so run `scenes` again later; the times are the whole raw recording, not the moment this point was imaged):')
+        for t0, t1, track, side, name in raw_only:
+            print(f"  {t0:%Y-%m-%d %H:%M}-{t1:%H:%M}Z  {'ascending' if side == 'A' else 'descending'} track {track}\n    {name}")
+    if raw_old:
+        print(f'\n{len(raw_old)} raw recording(s) more than 5 days old touch this point but have no image product over it '
+              f"(tracks {', '.join(sorted({r[2] + r[3] for r in raw_old}))}): not usable passes.")
+    print(f'\n{shown} pass(es) with image products{f", {len(raw_only)} with raw data only" if raw_only else ""}. '
+          'VALIDATED: every pass since 21 Oct 2026 and a growing share back to 27 Sep 2025, calibrated and RFI-filtered, '
+          'published 2-3 days after the pass. PROVISIONAL: 17 Jun-21 Oct 2026 plus selected frames back to Oct 2025, '
+          'calibrated and RFI-filtered. BETA: a subset of passes from Oct 2025 to Jan 2026, uncalibrated, no RFI removed. '
+          'No data 27 Jul-10 Aug 2026. A pass missing here within 3 days of its date may only be unprocessed. '
+          'Public browse image of a granule: '
+          f'{DATA}/BROWSE/<SHORT_NAME>/<GRANULE>/<GRANULE>_LATLON.png (VALIDATED, PROVISIONAL) or <GRANULE>.png (BETA).')
+
+
+def raw_without_products(lat, lon, start, end, rows):
+    """Raw recordings (L0B RRSD) over a point that no listed image product comes from yet: passes that
+    were flown but not processed. Returns (start, stop, track, A|D, name), oldest first. A raw recording
+    covers minutes of the orbit, so its times bracket the moment the point was imaged."""
+    ts = lambda v: dt.datetime.strptime(v, '%Y%m%dT%H%M%S').replace(tzinfo=dt.timezone.utc)
+    best = {}
+    for e in cmr({'short_name[]': RRSD_SHORT, 'point': f'{lon},{lat}', 'temporal': f'{start},{end}'}):
+        q = e['title'].split('_')
+        if len(q) > 9 and q[3] == 'RRSD' and e['title'] > best.get((q[5], q[6], q[8]), ''):
+            best[(q[5], q[6], q[8])] = e['title']
+    out = []
+    for (track, side, t0), name in best.items():
+        a0, a1 = ts(t0), ts(name.split('_')[9])
+        done = any(n['track'] == track and n['dir'][0].upper() == side and a0 - dt.timedelta(seconds=60) <= n['start'] <= a1
+                   for _, n in rows)
+        if not done:
+            out.append((a0, a1, track, side, name))
+    return sorted(out)
 
 
 def cmd_crop(a):
@@ -398,7 +446,7 @@ def cmd_blobs(a):
     X0, Y0 = Transformer.from_crs(4326, epsg, always_xy=True).transform(a.lon, a.lat)
     km = lambda xy: ((xy[0] - X0) / 1e3, (xy[1] - Y0) / 1e3)
     res = []
-    print(f"{g}\n{n['start']:%Y-%m-%d %H:%MZ} {n['dir']}, {'BETA (no RFI filter)' if n['release'] == 'beta' else 'PROVISIONAL (RFI filtered)'}; "
+    print(f"{g}\n{n['start']:%Y-%m-%d %H:%MZ} {n['dir']}, {REL_LABEL[n['release']]}; "
           f"{layer} smoothed {SMOOTH_M / 1000:.0f} km, background = 20th percentile")
     if not found:
         print(f'No blob more than {a.min_db} dB above background in this {a.size_km:.0f} km window.')
@@ -619,9 +667,9 @@ def cmd_rfimeta(a):
 # received pulse the emitter's power peaks at the sample whose slant range points the beam at it:
 # that hump gives the emitter's slant range from one pass. The azimuth envelope of the emitter's power
 # gives the time the beam crossed it, which with the Doppler centroid fixes the along-track position.
-# The RFI filter acts only on processed products, so this works on PROVISIONAL passes too.
+# The RFI filter acts only on processed products, so this works on VALIDATED and PROVISIONAL passes too.
 
-RRSD_SHORT = 'NISAR_L0B_RRSD_PROVISIONAL_V1'
+RRSD_SHORT = ['NISAR_L0B_RRSD_V1', 'NISAR_L0B_RRSD_PROVISIONAL_V1']   # validated (all raw data since 21 Oct 2026), provisional
 LIGHT = 299_792_458.0
 RAW_BIAS_M = 910.0                 # the range cue read 0.91 km short on average at 8 known radars (sd 0.70 km)
 RAW_SD_R, RAW_SD_T = 700.0, 0.21   # spread of the range and beam-crossing-time cues over those radars
@@ -676,7 +724,7 @@ def find_rrsd(g):
     iso = lambda s: dt.datetime.strptime(s, '%Y%m%dT%H%M%S').strftime('%Y-%m-%dT%H:%M:%SZ')
     side = 'A' if n['dir'] == 'ascending' else 'D'
     best = {}
-    for e in cmr({'short_name': RRSD_SHORT, 'temporal': f'{iso(p[11])},{iso(p[12])}'}):
+    for e in cmr({'short_name[]': RRSD_SHORT, 'temporal': f'{iso(p[11])},{iso(p[12])}'}):
         q = e['title'].split('_')
         if len(q) > 9 and q[5] == n['track'] and q[6] == side:
             acq = (q[8], q[9])   # raw start and stop times
@@ -684,7 +732,7 @@ def find_rrsd(g):
                 best[acq] = e
     if not best:
         die(f'{g}: no raw-data (RRSD) granule for this acquisition in the catalogue (RRSD is public for '
-            'PROVISIONAL passes, 2-10 h after the pass; some early passes have none)')
+            'VALIDATED and PROVISIONAL passes, 2-10 h after the pass; some early passes have none)')
     out = []
     for e in best.values():
         h = next((l['href'] for l in e.get('links', []) if l.get('href', '').startswith('https')
@@ -1398,7 +1446,7 @@ def main():
     sub = ap.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('scenes', help='NISAR passes over a point (no login needed)')
     s.add_argument('lat', type=float); s.add_argument('lon', type=float); s.add_argument('start'); s.add_argument('end')
-    s.add_argument('--release', choices=['any', 'provisional', 'beta'], default='any')
+    s.add_argument('--release', choices=['any'] + RELEASES, default='any')
     s.add_argument('--all-modes', action='store_true', help='include ocean/ice modes with no frequency A')
     s.set_defaults(fn=cmd_scenes)
     s = sub.add_parser('crop', help='north-up HH/HV images around a point (aircraft, ships, sites)')

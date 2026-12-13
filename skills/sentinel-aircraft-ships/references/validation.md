@@ -134,7 +134,8 @@ pulses, puts a fix left of the track at the right place, and weights a joint fix
 spread; noise mode flags an envelope cut by the read and gives up on a profile with no excess power;
 a restarted raw read doesn't trust the completion log of a deleted cache file; the raw-granule
 lookup keeps the newest version of each acquisition; `scenes` counts adjacent frames of one pass
-once. These verify software behavior, not emitter-localization accuracy or detection rates on
+once, reads the release from the CRID, prefers a VALIDATED copy to a PROVISIONAL one and lists
+recent raw-only passes. These verify software behavior, not emitter-localization accuracy or detection rates on
 real passes.
 
 ### Interference blobs vs known emitters
@@ -192,6 +193,28 @@ real passes.
   028 (ascending) and 080 (descending) gave fixes 16.6 km apart on different dates; 100 and 152
   had the power hump cut by the swath edge (flagged). The tool's noise mode (no range correction)
   reproduced the research fixes to 0.15-0.3 km.
+
+### GPS L2 jammer, northern Baltic (22 Nov 2026, no ground truth)
+
+Not a validation: nobody surveyed the transmitter. Recorded so later cases can be compared.
+- Pass 22 Nov 2026 02:51:32-02:52:08Z, track 71 ascending, frame 32, 20+5 MHz, VALIDATED (P05036).
+  `blobs`: centre 59.245N 20.688E, brightest point 59.276N 20.686E (3.5 km apart), +14.6 dB,
+  2,900 km2 above +6 dB, 37 x 33 km within 3 dB of the peak. `rfimeta`: hump about 1.5 MHz wide
+  centred on 1227.6 MHz; level hotspot +12.3 dB placed 7.6 km from the blob centre.
+- Baseline: no blob and no 1227.6 MHz line on the same track on 5, 17 and 29 Oct and 10 Nov
+  (`rfimeta` run on the last two). The same three land "blobs" (+7 to +9 dB, 70-100 km2) on all five.
+- ADS-B: 3 of the 4 aircraft airborne in 57.5-61.5N 16-26E between 02:30 and 03:00Z lost GPS, but so did 50 of
+  75 in the same box and half hour on the 14 nights before, so ADS-B does not confirm the jammer at the pass time.
+- ADS-B fits (gps-jammer-geolocation, 15 calibrated fits over the two days, none within 2 hours of
+  the pass): best positions 16-101 km from the blob centre, median 47 km, most to its north-east;
+  the centre inside 4 of 15 regions; the fit ending 3.7 h before the pass 31 km away with the centre
+  inside its region. A source moving at under 10 kt fits the blob and every region.
+- Ships: no AIS ship (Finnish feed, Class A) within 28 km at the imaging time. One NISAR HH target
+  (+11.4 dB over three 30 m cells) 3.9 km from the blob centre; Sentinel-1 targets with no AIS match
+  3.6 km (2 h 14 min later) and 6.8 km (13.5 h later) from it. Unexplained, not identified.
+- `scenes` after the 24 Nov fix: lists this pass, lists a pass of 24 Nov 03:03Z (13 h old) as raw
+  data only, and shows a pass held as both P05023 and P05036 once (checked at 13.09S 69.28W,
+  2 Sep 2026).
 
 ### RFI filter (tone-rank) impact
 
