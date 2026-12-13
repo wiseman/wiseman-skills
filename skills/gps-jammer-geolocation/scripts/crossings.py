@@ -7,7 +7,7 @@ climbing or descending through the jammer's edge.
 
 Each genuine crossing puts that aircraft at the jammer's effective reach, u = d / H(h_ac, h_src) ~ u0. For each
 candidate source on the full fit's grid (fixed --height), fit log u ~ Normal(mu, s) over the crossings; the
-profile log-likelihood is -n log s. Use the result as a CHECK on the snapshot fit (edge_fit.py or fit_source.py) (does it agree? which of two
+profile log-likelihood is -n log s. Use the result as a CHECK on the snapshot fit (source_fit.py) (does it agree? which of two
 peaks does it favour?), not to shrink the calibrated region: see references/method.md.
 
 Crossing selection (all required):
@@ -67,7 +67,7 @@ def extract(data, k, t0, t1, min_rate, min_span):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('data'); ap.add_argument('--fit', required=True, help='edge_fit.py *_calib.json or fit_source.py full-fit JSON (needs a saved `surface`)')
+    ap.add_argument('data'); ap.add_argument('--fit', required=True, help='source_fit.py calibration or profile JSON (needs a saved `surface`)')
     ap.add_argument('--k', type=int, default=3); ap.add_argument('--start'); ap.add_argument('--end')
     ap.add_argument('--min-rate', type=float, default=300); ap.add_argument('--min-span', type=float, default=3000)
     ap.add_argument('--height', type=float, default=0.0, help='source height ft (default sea level)')
@@ -92,8 +92,8 @@ def main():
         idx = np.concatenate([mem[j] for j in rng.integers(0, len(ids), len(ids))])
         if len(np.unique(idx)) > 2: bl.append(int(np.argmax(prof(idx))))
     bl = np.array(bl)
-    sb = F.get('best_fine') or F['best']
-    cal = F.get('calibration', {}); cut = cal.get('cutoff95') or cal.get('cutoff_location_90')
+    sb = F['best']
+    cal = F.get('calibration', {}); cut = cal.get('cutoff95')
     pts = {'snapshot best': (sb['lat'], sb['lon']), 'crossing best': (glat[b], glon[b])}
     for p in a.point:
         n, la, lo = p.rsplit(':', 2); pts[n] = (float(la), float(lo))
@@ -104,7 +104,7 @@ def main():
                                  for d in ('lost', 'regained')},
                 'boot_best_lat_95': [float(np.quantile(glat[bl], .025)), float(np.quantile(glat[bl], .975))],
                 'boot_best_lon_95': [float(np.quantile(glon[bl], .025)), float(np.quantile(glon[bl], .975))],
-                'boot_best_in_fit_region': round(float((snap[bl] < cut).mean()), 3),
+                'boot_best_in_fit_region': round(float((snap[bl] <= cut).mean()), 3) if cut is not None else None,
                 'points': {}})
     for n, (la, lo) in pts.items():
         j = int(np.argmin((glat - la) ** 2 + (glon - lo) ** 2))

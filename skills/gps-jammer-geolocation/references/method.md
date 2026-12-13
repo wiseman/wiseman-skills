@@ -277,6 +277,8 @@ What to take from this:
 
 ## Legacy models (history)
 
+The historical scripts below are available in Git at `c3bacf6`. Use `source_fit.py` for current analyses.
+
 - **Horizon-edge model** (`edge_fit.py`): `P = p_in` inside `m x horizon` (or `min(R, horizon)`), `p_shadow` in one
   sector, `p_out` beyond; closed-form rates; calibration with per-aircraft persistence. Default from early November
   to 17 November 2026.

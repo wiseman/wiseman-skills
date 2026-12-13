@@ -1,17 +1,9 @@
 ---
 name: gps-jammer-geolocation
 description: >-
-  Locate the source of GPS/GNSS jamming from which aircraft lost GPS integrity in ADS-B data, with a
-  simulation-calibrated region. Use when the user asks where a GPS jammer or interference source was, whether a GPS
-  test or jamming burst came from a particular range, NOTAM centre, ship or platform, whether the jammer was airborne
-  or at sea level, whether two bursts came from the same source, or wants to geolocate/triangulate/fit the source of a
-  GPSJAM hotspot, a NOTAM'd GPS test (for example Point Mugu, China Lake, White Sands) or an unexplained burst of
-  NACp/NIC degradation. Also use it to find GPS-interference bursts in an area over a date range and label them with
-  NOTAM windows. Covers ADS-B Exchange snapshot labelling (gpsOkBefore, ADS-B-only positions, no MLAT, jammed
-  aircraft placed by dead reckoning), one model for strong and weak jammers (radio horizon, power limit, a weakly
-  jammed sector), bursts and jamming that lasts hours, simulation-based calibration, cross-checks, looking for the
-  jammer's interference signature in satellite radar (NISAR), the record of tests against known sources, and the
-  traps that made earlier versions mislocate sources.
+  Analyze GPS/GNSS interference using ADS-B integrity data. Find bursts of degraded NACp or
+  NIC, compare NOTAM windows and estimate the source and its uncertainty from aircraft that
+  lost or retained GPS. Use for GPSJAM hotspots, repeat events and source hypotheses.
 ---
 
 # GPS jammer geolocation from ADS-B
@@ -27,16 +19,25 @@ found flaws in the labelling and calibration: `references/evolution.md` records 
 `references/method.md` has the reasoning, the physics, the worked cases and the tests against known sources. Read
 `references/method.md` before interpreting results.
 
+## Running the tools
+
+Use `uv` with the user's project as the working directory. Set `GPS` to the absolute `scripts/`
+directory beside this loaded skill file. Run each tool as `uv run "$GPS/name.py"`.
+The census caches by query. Use `--refresh` for recently updated days. Window dates identify
+the UTC start day, including for windows crossing midnight. On any missing day, resolve the
+coverage gap before reporting conclusions. The last successful report may still exist.
+`--skip-label` reuses matching inputs only. Omit it after editing source files in place.
+
 ## Workflow
 
 1. **Find and characterise the burst.**
    - `find_bursts.py` needs a [HEXBIRD](https://hexbird.io) account. Get an HTTP token with HEXBIRD's MCP tool
      `issue_http_api_token` (60 minutes), write it to a file with `umask 077`, and run
-     `uv run scripts/find_bursts.py --token-file TOKEN --start D0 --end D1 --bbox S N W E --out DIR --window "name:D0:D1:HHMM-HHMM"`.
+     `uv run "$GPS/find_bursts.py" --token-file TOKEN --start D0 --end D1 --bbox S N W E --out DIR --window "name:D0:D1:HHMM-HHMM"`.
      This gives per-minute degraded counts and bursts labelled by the windows you pass (NOTAM schedules from
      HEXBIRD's `default.notams FINAL`, keyword 'GPS'; check the `notam_query_runs` crawl and remember the archive
      misses tests). Without HEXBIRD, use any per-minute count of aircraft reporting NACp < 6 over the area.
-     The HEXBIRD API allows 5 concurrent queries per account: run long scans one query at a time.
+     The HEXBIRD API allows 5 concurrent queries per account: run long scans one query at a time with `--workers 1`.
    - Use a bbox much larger than the affected area: unaffected aircraft are what constrain the fit.
    - Check there is enough traffic. About 10 aircraft in the area at a time is too few (Jammertest, Norway).
 2. **Get snapshots from an ADS-B archive from 12 minutes before the event to 10 minutes after it.** The labeller
@@ -44,10 +45,11 @@ found flaws in the labelling and calibration: `references/evolution.md` records 
    `ROOT/<YYYY-MM-DD>/aircraft-YYYYMMDD-HHMMSS.json.bz2`. Copy only the minutes you need into the project directory,
    not a scratch directory that gets wiped. If the archive sits on a host that does other work, copy off it and
    compute locally.
-3. **Run the event**: `uv run scripts/run_event.py --id ID --root SNAP --date YYYY-MM-DD --start HHMMSS --end HHMMSS
-   --bbox S N W E --grid S N W E --point "candidate:LAT:LON" --land ne_10m_admin_0_map_units.shp --out DIR`
-   (30 to 60 minutes with 5 workers at the default `--reps 300 200`; each worker needs 0.5 to 1 GB). It runs the
+3. **Run the event**: `uv run "$GPS/run_event.py" --id ID --root SNAP --date YYYY-MM-DD --start HHMMSS --end HHMMSS
+   --bbox S N W E --grid S N W E --point "candidate:LAT:LON" --out DIR`
+   (30 to 60 minutes with 5 workers, using `--workers 5` and the default `--reps 300 200`; each worker needs 0.5 to 1 GB). It runs the
    steps below and writes `DIR/fit/ID_summary.json`. Run them by hand when you need to look at one.
+   - Optionally supply `--land PATH.shp` for land counts.
    - **Label** (`label_snapshots.py`): one file per event. Jammed aircraft stay in the data for as long as they are
      seen. Default measure is accuracy (NACp < 6 affected, NACp >= 8 healthy); `--measure nic` or `any` for integrity.
      `--mode burst` (default) is for jamming that starts inside the window. `--mode continuous --ok-set ok.json`
@@ -102,13 +104,13 @@ found flaws in the labelling and calibration: `references/evolution.md` records 
      should switch at about the fitted edge, except inside the weak sector.
    - Per-aircraft checks of the aircraft that most favour one position over another; look for bad positions.
    - Repeat events: fit each day or burst separately. The scatter between them is the honest measure of precision.
-5. **Satellite interference signatures.** Always look. A radar satellite that hears the jammer measures it directly
+5. **Satellite interference signatures.** Check when the optional `satellite-imagery` skill and data are available. Otherwise state that satellite corroboration was unavailable. A radar satellite that hears the jammer measures it directly
    and independently of ADS-B; it is the only evidence here that does not come from the same labels as the fit. Use
-   the `sentinel-aircraft-ships` skill ("GPS jammers" in its `references/rfi.md`).
+   the `satellite-imagery` skill ("GPS jammers" in its `references/rfi.md`).
    - NISAR (L-band) hears GPS L2 (1227.6 MHz), not L1. A jammer shows as a blob tens of km across and a line near
      1227.6 MHz in the filter record. Sentinel-1 (C-band) does not hear GPS; use it for ships only.
    - Search every day of the event and the days either side, not only the bursts you fitted, and a point in the
-     middle of your fits: `nisartool.py scenes LAT LON START END`. The blob shows only when the source is inside
+     middle of your fits. Resolve `NI` to the satellite skill’s absolute `scripts/nisartool.py` path and run `uv run "$NI" scenes LAT LON START END`. The blob shows only when the source is inside
      the image. NISAR passes at night and at dusk, when few aircraft fly, so a pass often falls where ADS-B is weakest.
    - Image products appear 2 to 3 days after a pass. `scenes` lists passes with raw data only. Search again 3 days
      after the event, and never write "no NISAR pass" for a date less than 3 days old (22 Nov 2026: we wrote that,
@@ -121,7 +123,7 @@ found flaws in the labelling and calibration: `references/evolution.md` records 
    - If no pass covers the area, say so, with the dates and area searched.
 6. **Candidates**: ADS-B aircraft near the fit (patrol, military, exercise traffic; save the queries and results), ship
    positions (AIS, or published screenshots georeferenced from their graticule), and Sentinel-1 ship detection on
-   passes near the burst (the `sentinel-aircraft-ships` skill). Check which AIS classes your feed carries: some
+   passes near the burst (the `satellite-imagery` skill). Check which AIS classes your feed carries: some
    (Finland's Digitraffic) are Class A only, so small and uncrewed craft are missing and "no AIS match" means no
    Class A match.
 
@@ -175,7 +177,3 @@ found flaws in the labelling and calibration: `references/evolution.md` records 
   events (29 Sep 2026: 5 against 13 above 10,000 ft; cause not found). Don't mix the two in one table without saying so.
 - Grid bounds truncate uncertainty: if the region touches the grid edge, widen `--grid`.
 - The HEXBIRD HTTP token expires after 60 minutes ("unauthorized"); do not overwrite result files with error responses.
-- Older scripts are still here for comparison and for reproducing earlier reports: `edge_fit.py` (horizon-edge
-  model), `distance_fit.py`, `distance_calibrate.py`, `compare_models.py`, `run_blocks.py` (distance model in blocks),
-  `label_state.py` (now `label_snapshots.py --mode continuous`), `fit_source.py` (logistic model; `lowcheck` for
-  height questions) and `region_outline.py`. Use `source_fit.py` for new work.

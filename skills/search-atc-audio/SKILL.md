@@ -1,20 +1,9 @@
 ---
 name: search-atc-audio
 description: >-
-  Find, download and listen to archived air traffic control radio (LiveATC) for a
-  specific aircraft, airport and time, and work out what was said. Use when the user
-  wants to know what an aircraft said to ATC, to identify an unknown or radar-only
-  (TIS-B "~" hex) aircraft's callsign or type from the radio, to check a takeoff,
-  landing, go-around, emergency or diversion against ATC audio, to "listen to
-  LiveATC", or to correlate ADS-B tracks with tower/approach/ground transmissions.
-  Covers picking feeds and 30-minute archive slots from ADS-B times, downloading
-  LiveATC archives through the user's browser when the user asks for them,
-  transcribing them locally for free with UTC timestamps, identifying callsigns without biasing the model, and
-  cutting clips for the user to listen to.
-compatibility: >-
-  Needs the transcribe-audio skill, ffmpeg, uv, and access to the user's browser for
-  LiveATC downloads (or user-provided archive files). Free local transcription needs
-  macOS on Apple Silicon; elsewhere use the OpenAI backend (paid, OPENAI_API_KEY).
+  Find archived LiveATC radio for a flight, airport or time. Use to choose feeds and time
+  slots, identify unknown callsigns from transmissions, compare radio with ADS-B or TIS-B
+  tracks and cut listening clips. For a supplied recording alone use transcribe-audio.
 ---
 
 # Search ATC audio

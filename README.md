@@ -17,6 +17,30 @@ There are four plugins:
   caption short aviation documentary videos in HyperFrames from Hexbird tracks, LiveATC
   radio, ACARS, and NOTAMs over map imagery.
 
+## Install with Codex
+
+Choose a row and ask `$skill-installer` to install those paths from `wiseman/wiseman-skills`.
+For a working branch, supply its GitHub tree URL or symlink the folders from a checkout as described below.
+
+| Workflow | Skill directories under `skills/` |
+| --- | --- |
+| ATC audio | `search-atc-audio`, `transcribe-audio` |
+| Satellite imagery | `satellite-imagery` (formerly `sentinel-aircraft-ships`) |
+| GPS interference | `gps-jammer-geolocation` plus optional `satellite-imagery` for an independent check |
+| Hexbird video | `hexbird-video`, `search-atc-audio`, `transcribe-audio` |
+
+For example, from a local checkout at the repository root, link all five skills with
+
+```sh
+mkdir -p ~/.agents/skills
+ln -s "$PWD"/skills/* ~/.agents/skills/
+```
+
+Skip existing installations and remove obsolete links to `sentinel-aircraft-ships` when upgrading.
+Start a fresh Codex session and check `/skills`. For Claude Code, see each plugin's install section.
+The GitHub marketplace commands use the default branch. To test an unmerged checkout, use
+`/plugin marketplace add /absolute/path/to/wiseman-skills` in a separate test profile.
+
 ## atc-audio
 
 Two skills for working with air traffic control radio:
@@ -91,15 +115,6 @@ These skills are built for an agent running on your own machine. They need local
 ffmpeg, uv, a browser tool and (for free transcription) Apple Silicon, so they won't
 work as uploaded skills in claude.ai's code-execution sandbox.
 
-### Development
-
-Run the offline tests (no API calls or model downloads) from the repo root with
-Python 3.11 or later:
-
-```sh
-python3 -m unittest discover -s tests -v
-```
-
 ### Example prompts
 
 - "What did N12345 say to Long Beach tower when it landed around 16:05Z yesterday?"
@@ -116,7 +131,7 @@ use it in line with the terms of use on [liveatc.net](https://www.liveatc.net).
 
 ## satellite-imagery
 
-One skill, **`sentinel-aircraft-ships`**, for finding aircraft, ships and radio
+One skill, **`satellite-imagery`**, for finding aircraft, ships and radio
 transmitters in free satellite imagery anywhere in the world:
 
 - **Sentinel-2 (optical)** — find the passes over a place and the exact moment each
@@ -186,7 +201,7 @@ In Claude Code:
 /plugin install satellite-imagery@wiseman-skills
 ```
 
-Claude Code lists the skill as `satellite-imagery:sentinel-aircraft-ships`.
+Claude Code lists the skill as `satellite-imagery:satellite-imagery`.
 
 ### Example prompts
 
@@ -307,8 +322,7 @@ short documentary film rendered in [HyperFrames](https://hyperframes.studio):
 - **Hexbird** (MCP or HTTP API) for ADS-B/MLAT/TIS-B tracks and ACARS.
 - **`atc-audio`** plugin (`search-atc-audio` and `transcribe-audio`) for LiveATC clips
   and pre-render radio caption audits.
-- **`ELEVENLABS_API_KEY`** in the environment for synthetic narration (optional for
-  radio-only cuts).
+- **`ELEVENLABS_API_KEY`** only when using ElevenLabs for narration.
 
 ### Install
 
@@ -327,6 +341,22 @@ Claude Code lists the skill as `hexbird-video:hexbird-video`.
 - "Build the Esri map plates and `data.js` tracks for this flight, with MLAT smoothing."
 - "Run a full accuracy audit on `film/` before our final render."
 - "Generate `.en.srt` and `.en.vtt` captions from the rendered film timings."
+
+## Development
+
+Use Python 3.11+ and [uv](https://docs.astral.sh/uv/). The locked development environment
+covers the offline tests. Each distributed script keeps its own inline dependencies.
+
+```sh
+uv sync --locked
+uv run --locked ruff check
+uv run --locked ruff format --check
+uv run --locked python -m unittest discover -s tests -v
+```
+
+Before releasing, run `claude plugin validate .claude-plugin/marketplace.json` and bump the
+version of **each plugin whose shipped files changed**. Bump the catalogue version when its
+listing changes. A hosted plugin with an unchanged version may stay cached.
 
 ## License
 

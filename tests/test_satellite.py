@@ -8,7 +8,7 @@ from unittest.mock import patch, Mock
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/sentinel-aircraft-ships/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/satellite-imagery/scripts"))
 import s1tool
 import s2tool
 import flying41

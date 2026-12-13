@@ -92,7 +92,7 @@ Raw ADS-B/MLAT/TIS-B tracks have two distinct artifacts:
 After changing smoothing or downsampling parameters, run:
 
 ```bash
-uv run scripts/track_utils.py compare old_data.js new_data.js
+uv run "$VIDEO/scripts/track_utils.py" compare old_data.js new_data.js
 ```
 
 to verify that median `|dspeed|` jitter dropped without shifting real track geometry.

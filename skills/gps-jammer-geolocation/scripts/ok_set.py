@@ -3,8 +3,7 @@
 # dependencies = []
 # ///
 """Aircraft that reported good quality at least once anywhere in the world in a window (every 2nd snapshot):
-NACp >= 8 (ok_nacp) and NIC >= 7 (ok_nic). label_state.py --ok-set drops aircraft not in the set, removing aircraft whose
-avionics report poor quality all the time (they would otherwise count as jammed wherever they are).
+NACp >= 8 (ok_nacp) and NIC >= 7 (ok_nic). label_snapshots.py --mode continuous --ok-set makes these aircraft eligible from their first sample.
 usage: uv run ok_set.py snap 2023-12-25 143000 163000 > ok_1225.json"""
 import bz2, glob, json, sys
 from concurrent.futures import ProcessPoolExecutor

@@ -1,17 +1,9 @@
 ---
 name: hexbird-video
 description: >-
-  Research, script, build, audit, render, and caption short documentary videos of
-  aviation events using open data (Hexbird ADS-B/MLAT/TIS-B/ACARS, LiveATC radio,
-  FAA NOTAMs/TFRs, USGS/NWS) rendered in HyperFrames over map imagery. Use when
-  the user asks to make a Hexbird video, turn an aircraft incident or aviation
-  investigation into a film, build a map-and-radio HyperFrames video, or audit
-  and polish an aviation video cut.
-compatibility: >-
-  Needs HyperFrames CLI, uv, and ffmpeg/ffprobe. Network access is needed for
-  remote map tiles or cloud TTS (e.g. ELEVENLABS_API_KEY), depending on the
-  basemap and voice chosen. ATC radio search and transcription use the
-  search-atc-audio and transcribe-audio skills from this repository.
+  Research, script, build or audit short aviation documentaries using HyperFrames, Hexbird
+  flight tracks, map imagery, LiveATC radio and incident records. Use for map animation,
+  radio synchronization, captioning and verification of a film cut.
 ---
 
 # Hexbird video
@@ -28,7 +20,12 @@ ratio, palette) as flexible starting points to adapt per story.
 
 ## Prerequisites
 
-Check tools before starting:
+Use the host's skill directory to set `VIDEO` to the absolute path containing this
+`SKILL.md`. Keep the shell in the incident project. Resolve the ATC skills independently
+through host discovery. If unavailable, use supplied audio and transcripts and mark any
+unverified dialogue. For a track-only task, only `uv` and the input files are required.
+
+For full production, check tools before starting.
 
 ```bash
 command -v uv ffmpeg ffprobe hyperframes
@@ -40,8 +37,7 @@ command -v uv ffmpeg ffprobe hyperframes
   variables or a session scratchpad, never in the project repo.
 - **ATC audio:** Use the `search-atc-audio` and `transcribe-audio` skills. LiveATC free
   archives expire after 7 days; download approved slots before they roll off.
-- **Narration:** `ELEVENLABS_API_KEY` in the environment (optional if making a
-  radio-only cut).
+- **Narration:** `ELEVENLABS_API_KEY` only for ElevenLabs. Recorded narration needs no API key.
 
 ## Project layout
 
@@ -152,7 +148,7 @@ Use [scripts/track_utils.py](./scripts/track_utils.py) and follow
     against time** (`smooth_mlat`, `sigma=10 s`) on MLAT fixes only, never bridging gaps
     `> 60 s` and leaving one-sided run ends untouched.
   - **Non-MLAT fixes:** Two-pass binomial smoothing on interior points `< 60 s` apart.
-  - Verify track edits with `uv run scripts/track_utils.py compare old_data.js new_data.js`
+  - Verify track edits with `uv run "$VIDEO/scripts/track_utils.py" compare old_data.js new_data.js`
     to check point counts, median `|dspeed|` jitter, and max position shift.
 
 ### 5. Generate HyperFrames compositions (`build_film.py`)

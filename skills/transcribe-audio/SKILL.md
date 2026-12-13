@@ -1,22 +1,10 @@
 ---
 name: transcribe-audio
 description: >-
-  Transcribe audio (or the audio track of a video) to text using OpenAI's
-  speech-to-text API or a free local Whisper (mlx-whisper on Apple Silicon). Use this whenever the user wants speech turned into text:
-  transcribing a recording, voice memo, interview, podcast, meeting, lecture,
-  phone call, YouTube/video audio, or ATC/LiveATC radio; getting subtitles
-  (SRT, or VTT converted from it) or timestamps for a clip; pulling quotes out of an audio file;
-  finding when something was said; or asking "what's in this mp3/m4a/wav",
-  "transcribe this", "what did they say", "make captions for this". Reach for it
-  even when the user names a file (.mp3 .m4a .wav .mp4 .webm .flac .ogg) and just
-  asks what's in it, or hands you a LiveATC/ATC recording to read (for finding,
-  downloading or searching ATC audio, also use search-atc-audio). Handles long
-  files (auto-splits past the 25 MB limit), timestamps, vocabulary biasing for
-  jargon/names/callsigns, and clipping to a time window.
-compatibility: >-
-  Needs ffmpeg/ffprobe and uv. The local backend (mlx-whisper) runs only on macOS on
-  Apple Silicon; on other systems use the OpenAI backend, which needs OPENAI_API_KEY
-  and network access. A shell and a readable local input file are required.
+  Transcribe supplied audio or video to text, timestamped segments or SRT subtitles with
+  local Whisper on Apple Silicon or the OpenAI API. Use for recordings, interviews,
+  meetings, voice notes and LiveATC files, including long files, silent gaps and UTC
+  timestamps.
 ---
 
 # Transcribe audio

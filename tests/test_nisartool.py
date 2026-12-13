@@ -26,7 +26,7 @@ with mock.patch.dict(os.environ, {'NISARTOOL_CACHE': _runtime.name, 'MPLCONFIGDI
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    script = Path(__file__).resolve().parents[1] / 'skills/sentinel-aircraft-ships/scripts/nisartool.py'
+    script = Path(__file__).resolve().parents[1] / 'skills/satellite-imagery/scripts/nisartool.py'
     spec = importlib.util.spec_from_file_location('nisartool', script)
     nt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(nt)

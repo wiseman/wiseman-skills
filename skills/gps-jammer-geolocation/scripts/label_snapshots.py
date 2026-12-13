@@ -483,8 +483,8 @@ def main():
     ap.add_argument('--root', required=True, help='snapshot root directory containing YYYY-MM-DD subdirectories')
     ap.add_argument('--date', required=True)
     ap.add_argument('--id', required=True, help='event identifier (output file name)')
-    ap.add_argument('--start', metavar='HHMMSS', help='start of the event window (UTC, on --date)')
-    ap.add_argument('--end', metavar='HHMMSS', help='end of the event window (next day if earlier than --start)')
+    ap.add_argument('--start', required=True, metavar='HHMMSS', help='start of the event window (UTC, on --date)')
+    ap.add_argument('--end', required=True, metavar='HHMMSS', help='end of the event window (next day if earlier than --start)')
     ap.add_argument('--lookback', type=float, default=720, help='seconds read before --start (eligibility; default 720)')
     ap.add_argument('--post-s', type=float, default=600, help='seconds read after --end (later good fixes, recovery lag; default 600)')
     ap.add_argument('--measure', choices=['nacp', 'nic', 'any'], default='nacp')
@@ -499,19 +499,8 @@ def main():
     ap.add_argument('--lag-flag', type=float, help='flag affected rows this many s before a recovery (default: measured median lag, else 35)')
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--out', default='.')
-    # old command line (before 17 Nov 2026)
-    ap.add_argument('--pre', nargs=2, metavar=('HHMMSS', 'HHMMSS'), help='old form: lookback window (only its start is used)')
-    ap.add_argument('--burst', nargs=2, metavar=('HHMMSS', 'HHMMSS'), help='old form of --start/--end')
-    ap.add_argument('--post', metavar='HHMMSS', help='old form of --post-s (a time)')
-    ap.add_argument('--nacp-only', action='store_true', help='old form of --measure nacp')
-    ap.add_argument('--allow-mlat', action='store_true', help='ignored: MLAT positions are never used')
     a = ap.parse_args()
-    start, end = (a.burst if a.burst else (a.start, a.end))
-    if not start or not end: ap.error('--start and --end are required')
-    lookback, post = a.lookback, a.post_s
-    if a.pre: lookback = (hhmmss(a.date, start) - hhmmss(a.date, a.pre[0])) % 86400
-    if a.post: post = (hhmmss(a.date, a.post) - hhmmss(a.date, end)) % 86400
-    build(os.path.expanduser(a.root), a.date, a.id, start, end, a.bbox, a.out, a.min_alt, 'nacp' if a.nacp_only else a.measure, a.mode, lookback, post,
+    build(os.path.expanduser(a.root), a.date, a.id, a.start, a.end, a.bbox, a.out, a.min_alt, a.measure, a.mode, a.lookback, a.post_s,
           a.ok_set, a.every, a.interp, a.k, a.lag_flag, a.workers)
 
 
