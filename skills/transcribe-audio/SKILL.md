@@ -165,7 +165,7 @@ uv run "$T" talk.mp4 --srt -o talk.srt
 
 The script only writes SRT. For WebVTT, convert it: `ffmpeg -i talk.srt talk.vtt`.
 
-**Several files at once** — each gets a `# filename` header in the output:
+**Several files at once** — text and segment output use filename headers. JSON formats return an array with a file field per input. Write SRT one file at a time.
 
 ```bash
 uv run "$T" freq1.mp3 freq2.mp3 freq3.mp3 --timestamps --prompt "..."

@@ -27,6 +27,7 @@ Requires ffmpeg/ffprobe on PATH for size handling, windowing, and normalization.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import re
@@ -39,7 +40,6 @@ MAX_UPLOAD_BYTES = 24 * 1024 * 1024  # API hard limit is 25 MB; stay under it.
 
 # response_format support is model-dependent. Only whisper-1 returns timestamps/SRT.
 TIMESTAMP_MODEL = "whisper-1"
-GPT4O_MODELS = {"gpt-4o-transcribe", "gpt-4o-mini-transcribe"}
 
 # Local (mlx-whisper) model aliases -> Hugging Face repos.
 LOCAL_MODELS = {
@@ -109,7 +109,7 @@ def fmt_srt_time(t: float) -> str:
 
 
 def ffmpeg_extract(src: Path, dst: Path, *, start: float | None, duration: float | None,
-                   downsample: bool, normalize: bool):
+                   normalize: bool):
     """Cut and/or re-encode a working copy. Downsampling to 16 kHz mono mp3 shrinks
     speech dramatically (an hour fits well under the limit) and is lossless for timing."""
     cmd = ["ffmpeg", "-y", "-loglevel", "error"]
@@ -118,13 +118,11 @@ def ffmpeg_extract(src: Path, dst: Path, *, start: float | None, duration: float
     cmd += ["-i", str(src)]
     if duration:
         cmd += ["-t", str(duration)]
-    if downsample or normalize:
-        cmd += ["-ar", "16000", "-ac", "1", "-b:a", "48k"]
-        if normalize:
-            cmd += ["-af", "loudnorm"]
-        cmd += [str(dst)]
-    else:
-        cmd += ["-c", "copy", str(dst)]
+    # Stream copying fails for non-MP3 streams and some VBR cuts.
+    cmd += ["-map", "0:a:0", "-ar", "16000", "-ac", "1", "-b:a", "48k"]
+    if normalize:
+        cmd += ["-af", "loudnorm"]
+    cmd += [str(dst)]
     run(cmd)
 
 
@@ -256,10 +254,12 @@ def condense_silence(src: Path, dst: Path, *, noise_db: float, min_silence: floa
     return chunks, total
 
 
-def remap_time(t: float, chunks: list[tuple[float, float, float]]) -> float:
+def remap_time(t: float, chunks: list[tuple[float, float, float]], *, end=False) -> float:
     """Map a time in the condensed audio back to the original file's timeline."""
     import bisect
-    i = max(0, bisect.bisect_right([c[0] for c in chunks], t) - 1)
+    # A cue ending exactly at a splice belongs to the preceding audio.
+    search = bisect.bisect_left if end else bisect.bisect_right
+    i = max(0, search([c[0] for c in chunks], t) - 1)
     c0, o0, length = chunks[i]
     return o0 + min(max(t - c0, 0.0), length)
 
@@ -327,6 +327,9 @@ def main():
     want_ts = args.timestamps or args.srt or args.fmt in ("segments", "srt", "verbose_json")
     fmt = args.fmt or ("srt" if args.srt else "segments" if want_ts else "text")
 
+    if fmt == "srt" and len(args.files) != 1:
+        ap.error("Use one input per SRT file.")
+    documents = []
     if local:
         model = args.model or LOCAL_DEFAULT
         api_fmt = None
@@ -334,16 +337,11 @@ def main():
     else:
         model = args.model or (TIMESTAMP_MODEL if want_ts else "gpt-4o-transcribe")
 
-        # Guardrail: timestamped/SRT output only exists on whisper-1.
-        if want_ts and model in GPT4O_MODELS:
-            eprint(f"NOTE: {model} can't return timestamps/SRT; switching to {TIMESTAMP_MODEL}.")
+        # Apply offsets and restore silence before serializing subtitles.
+        if want_ts and model != TIMESTAMP_MODEL:
+            eprint(f"NOTE: switching to {TIMESTAMP_MODEL} for timestamps.")
             model = TIMESTAMP_MODEL
-
-        # Pick the wire format the API call should request.
-        api_fmt = "verbose_json" if fmt in ("segments", "verbose_json") else \
-                  "srt" if fmt == "srt" else "json" if fmt == "json" else "text"
-        if api_fmt in ("verbose_json", "srt") and model != TIMESTAMP_MODEL:
-            api_fmt = "json" if api_fmt == "verbose_json" else "text"
+        api_fmt = "verbose_json" if want_ts else fmt
 
         from openai import OpenAI
         client = OpenAI()
@@ -377,7 +375,6 @@ def main():
                 # Stream-copying a cut of a VBR/damaged mp3 (LiveATC files) can yield
                 # near-silent audio, so always re-encode cuts for the local backend.
                 ffmpeg_extract(src, work, start=start, duration=duration,
-                               downsample=too_big or args.normalize or local,
                                normalize=args.normalize)
 
             chunks = None
@@ -390,6 +387,8 @@ def main():
                        f"{kept:.0f} s of {total:.0f} s in {len(chunks)} chunks.")
                 if not chunks:
                     eprint(f"{src.name}: no audio above {args.silence_db} dB; skipping.")
+                    if fmt in ("json", "verbose_json"):
+                        documents.append({"file": src.name, **({"text": ""} if fmt == "json" else {"segments": []})})
                     continue
                 work = condensed
 
@@ -404,7 +403,7 @@ def main():
                 for i, (off, dur) in enumerate(split_points(total, n)):
                     part = tmp / f"part{i}.mp3"
                     ffmpeg_extract(work, part, start=off, duration=dur,
-                                   downsample=True, normalize=args.normalize)
+                                   normalize=False)
                     pieces.append((part, off))
 
             all_segs: list[dict] = []
@@ -425,26 +424,23 @@ def main():
             if chunks:
                 for s in all_segs:
                     s["start"] = remap_time(s["start"], chunks)
-                    s["end"] = remap_time(s["end"], chunks)
+                    s["end"] = remap_time(s["end"], chunks, end=True)
 
         # ---- render output for this file ----
         header = f"# {src.name}" if len(args.files) > 1 else None
-        if header:
+        if header and fmt not in ("json", "verbose_json"):
             out_chunks.append(header)
 
         if fmt == "text":
             out_chunks.append("\n".join(p for p in text_parts if p))
-        elif fmt == "json":
-            import json
-            out_chunks.append(json.dumps({"text": "\n".join(text_parts)}, ensure_ascii=False, indent=2))
-        elif fmt == "verbose_json":
-            import json
-            out_chunks.append(json.dumps({"segments": all_segs}, ensure_ascii=False, indent=2))
+        elif fmt in ("json", "verbose_json"):
+            payload = {"text": "\n".join(text_parts)} if fmt == "json" else {"segments": all_segs}
+            documents.append({"file": src.name, **payload})
         elif fmt == "srt":
             lines = []
             for i, s in enumerate(all_segs, 1):
                 lines.append(f"{i}\n{fmt_srt_time(s['start'])} --> {fmt_srt_time(s['end'])}\n{s['text']}\n")
-            out_chunks.append("\n".join(lines) if lines else "\n".join(text_parts))
+            out_chunks.append("\n".join(lines))
         else:  # segments
             lines = []
             for s in all_segs:
@@ -455,6 +451,10 @@ def main():
             out_chunks.append("\n".join(lines) if lines else "\n".join(text_parts))
 
     result = "\n\n".join(c for c in out_chunks if c) + "\n"
+    if documents:
+        if len(args.files) == 1:
+            documents[0].pop("file")
+        result = json.dumps(documents if len(args.files) > 1 else documents[0], ensure_ascii=False, indent=2) + "\n"
     if args.output:
         Path(args.output).expanduser().write_text(result, encoding="utf-8")
         eprint(f"wrote {args.output}")

@@ -4,6 +4,7 @@ Run from the repository root with: python -m unittest discover -s tests -v
 """
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -41,6 +42,34 @@ class TranscribeTests(unittest.TestCase):
                 mock.patch.object(sys, "stderr", self.stderr):
             transcribe.main()
         return stdout
+
+    def test_hosted_srt_restores_silence_and_chunk_offsets(self):
+        self.client.audio.transcriptions.create.return_value = SimpleNamespace(
+            text="hi", segments=[SimpleNamespace(start=0, end=2, text="hi")])
+        def condense(src, dst, **kwargs):
+            dst.write_bytes(b"123456")
+            return [(0, 10, 2), (2, 60, 2)], 62
+        def cut(src, dst, **kwargs):
+            dst.write_bytes(b"x")
+        self.audio.write_bytes(b"x")
+        with mock.patch.object(transcribe, "condense_silence", condense), \
+             mock.patch.object(transcribe, "probe_duration", return_value=4), \
+             mock.patch.object(transcribe, "MAX_UPLOAD_BYTES", 5), \
+             mock.patch.object(transcribe, "ffmpeg_extract", cut):
+            output = self.run_main([str(self.audio), "--srt", "--remove-silence"]).getvalue()
+        self.assertIn("1\n00:00:10,000 --> 00:00:12,000", output)
+        self.assertIn("2\n00:01:00,000 --> 00:01:02,000", output)
+
+    def test_multiple_json(self):
+        self.client.audio.transcriptions.create.return_value = SimpleNamespace(text="hi")
+        result = self.run_main([str(self.audio), str(self.audio), "--format", "json"])
+        self.assertEqual(json.loads(result.getvalue()), [{"file":self.audio.name, "text":"hi"}]*2)
+
+    def test_hosted_clip_reencodes_wav(self):
+        with mock.patch.object(transcribe, "run") as run:
+            transcribe.ffmpeg_extract(self.audio, Path("clip.mp3"), start=1, duration=2, normalize=False)
+        self.assertNotIn("copy", run.call_args.args[0])
+        self.assertIn("0:a:0", run.call_args.args[0])
 
     def test_upload_is_closed_after_success(self):
         captured = []

@@ -208,25 +208,33 @@ def jitter_kt(track: dict, t0: float | None = None, t1: float | None = None) -> 
     d = np.hypot(np.diff(lat) * 60.0, np.diff(lon) * 60.0 * np.cos(np.radians(lat[1:])))
     dt = np.diff(t)
     ok = (dt > 0) & (dt < 60.0)
-    sp = d[ok] / (dt[ok] / 3600.0)
-    return round(float(np.median(np.abs(np.diff(sp)))), 1) if len(sp) > 2 else None
+    adjacent = ok[1:] & ok[:-1]
+    speeds = np.divide(d * 3600, dt, out=np.zeros_like(d), where=ok)
+    return round(float(np.median(np.abs(np.diff(speeds)[adjacent]))), 1) if adjacent.any() else None
 
 
-def max_shift_nm(old_track: dict, new_track: dict, gap_sec: float = 120.0) -> float:
-    """Maximum horizontal shift (NM) between two packed tracks outside gaps > gap_sec."""
-    ta = np.asarray(old_track["t"], dtype=float)
-    tb = np.asarray(new_track["t"], dtype=float)
-    if len(ta) < 2 or len(tb) < 2:
-        return 0.0
-    loa, la = inv_norm_xy(old_track["x"], old_track["y"])
-    lob, lb = inv_norm_xy(new_track["x"], new_track["y"])
-    disp = np.hypot(
-        (lb - np.interp(tb, ta, la)) * 60.0,
-        (lob - np.interp(tb, ta, loa)) * 60.0 * np.cos(np.radians(lb)),
-    )
-    gi = np.searchsorted(ta, tb).clip(1, len(ta) - 1)
-    ingap = (ta[gi] - ta[gi - 1]) > gap_sec
-    return float(disp[~ingap].max()) if (~ingap).any() else 0.0
+def _at_times(track, times, gap_sec):
+    """Only compare fixes or interpolations inside a continuous segment."""
+    t = np.asarray(track["t"], dtype=float)
+    if not np.all(np.diff(t) > 0):
+        raise ValueError("Track times must increase")
+    i = np.searchsorted(t, times).clip(1, len(t)-1)
+    valid = np.isin(times,t) | ((times > t[0]) & (times < t[-1]) & (t[i]-t[i-1] <= gap_sec))
+    return valid, *inv_norm_xy(np.interp(times,t,track["x"]), np.interp(times,t,track["y"]))
+
+
+def max_shift_nm(old_track: dict, new_track: dict, gap_sec: float = 120.0) -> float | None:
+    """Sample both sets of vertices, excluding gaps and non-overlapping time ranges."""
+    if not len(old_track["t"]) or not len(new_track["t"]):
+        return None
+    times = np.union1d(old_track["t"], new_track["t"])
+    a, loa, la = _at_times(old_track,times,gap_sec)
+    b, lob, lb = _at_times(new_track,times,gap_sec)
+    if not (a & b).any():
+        return None
+    dlon = (lob-loa+180)%360-180
+    disp = np.hypot(lb-la,dlon*np.cos(np.radians((la+lb)/2))) * 60
+    return float(disp[a & b].max())
 
 
 def compare_data_js(old_path: str | Path, new_path: str | Path, groups: Iterable[str] = ("tracks", "holds")) -> list[str]:
@@ -237,6 +245,8 @@ def compare_data_js(old_path: str | Path, new_path: str | Path, groups: Iterable
         if key in old or key in new:
             lines.append(f"{key} identical: {old.get(key) == new.get(key)}")
     for grp in groups:
+        for k in sorted(old.get(grp, {}).keys() - new.get(grp, {}).keys()):
+            lines.append(f"{grp}/{k} REMOVED")
         if grp not in new:
             continue
         for k, new_tr in new[grp].items():
@@ -245,9 +255,10 @@ def compare_data_js(old_path: str | Path, new_path: str | Path, groups: Iterable
                 lines.append(f"{k:12s} NEW ({len(new_tr['t'])} pts, median|dspeed| {jitter_kt(new_tr)} kt)")
                 continue
             shift = max_shift_nm(old_tr, new_tr)
+            distance = "unavailable (no shared coverage)" if shift is None else f"{shift:.2f} NM"
             lines.append(
                 f"{k:12s} pts {len(old_tr['t']):5d}->{len(new_tr['t']):5d}  "
-                f"median|dspeed| {jitter_kt(old_tr)}->{jitter_kt(new_tr)} kt  max shift {shift:.2f} NM"
+                f"median|dspeed| {jitter_kt(old_tr)}->{jitter_kt(new_tr)} kt  max shift {distance}"
             )
     return lines
 

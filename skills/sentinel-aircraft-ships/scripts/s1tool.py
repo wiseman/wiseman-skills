@@ -25,6 +25,7 @@ Detector (tuned on 99 AIS ships, 15,200 km2 of Danish waters, Oct 2026): ships >
 on false alarms: some are ships without AIS).
 """
 
+from urllib.parse import urljoin
 import argparse, functools, json, math, os, re, sys, tempfile, warnings, xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
@@ -119,9 +120,28 @@ def stac_item(collection, item_id):
 def stac_search(collection, lat, lon, start, end, limit=100):
     q = {'collections': [collection], 'intersects': {'type': 'Point', 'coordinates': [lon, lat]},
          'datetime': f'{start}/{end}', 'limit': limit}
-    r = HTTP.post(f'{PC}/stac/v1/search', json=q, timeout=60)
-    r.raise_for_status()
-    return r.json().get('features', [])
+    url = f"{PC}/stac/v1/search"
+    method, body = "POST", q
+    features, seen = [], set()
+    while True:
+        key = (method, url, json.dumps(body, sort_keys=True))
+        if key in seen:
+            raise RuntimeError("STAC pagination loop, search incomplete")
+        seen.add(key)
+        r = HTTP.request(method, url, json=body, timeout=60)
+        r.raise_for_status()
+        page = r.json()
+        features.extend(page["features"])
+        link = next((link for link in page.get("links", []) if link["rel"] == "next"), None)
+        if not link:
+            return features
+        url = urljoin(url, link["href"])
+        method = link.get("method", "GET").upper()
+        if method not in ("POST", "GET") or not url.startswith(PC + "/"):
+            raise ValueError(f"Unexpected STAC continuation {method} {url}")
+        body = None
+        if method == "POST":
+            body = {**(q if link.get("merge") else {}), **link.get("body", {})}
 
 
 def base_id(item):
@@ -634,16 +654,25 @@ def cmd_scenes(a):
         flt = (f"Collection/Name eq 'SENTINEL-1' and contains(Name,'_IW_GRDH_') and "
                f"OData.CSC.Intersects(area=geography'SRID=4326;POINT({a.lon} {a.lat})') and "
                f"ContentDate/Start gt {start[:19]}.000Z and ContentDate/Start lt {end[:19]}.000Z")
-        r = HTTP.get(CDSE, params={'$filter': flt, '$top': 100, '$orderby': 'ContentDate/Start'}, timeout=60)
+        items = []
+        while True:
+            r = HTTP.get(CDSE, params={"$filter": flt, "$top": 100, "$skip": len(items), "$orderby": "ContentDate/Start,Id"}, timeout=60)
+            r.raise_for_status()
+            batch = r.json()["value"]
+            if items and batch and items[-1]["Id"] == batch[-1]["Id"]:
+                raise ValueError("repeated catalogue page")
+            items.extend(batch)
+            if len(batch) < 100:
+                break
         have = {f['properties']['datetime'][:16] for f in feats}
-        extra = sorted({v['ContentDate']['Start'][:19] for v in r.json().get('value', [])
+        extra = sorted({v['ContentDate']['Start'][:19] for v in items
                         if v['ContentDate']['Start'][:16] not in have and 'COG' not in v['Name']})
         if extra:
             print('Also on Copernicus Data Space, not yet on Planetary Computer (try again in a few hours):')
             for t in extra:
                 print(f'  {t}Z')
-    except (requests.RequestException, ValueError):
-        pass
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        print(f"Copernicus coverage check incomplete: {exc}", file=sys.stderr)
     print('Sentinel-1 passes near 06:00 (descending) and 18:00 (ascending) local solar time, never at '
           "Sentinel-2's ~10:30; S1C and S1D together see a place every 1-3 days.")
 

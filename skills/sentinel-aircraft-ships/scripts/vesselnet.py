@@ -204,7 +204,9 @@ def load(dirs):
         gj = os.path.join(d, 'out.geojson')
         if not os.path.exists(gj):
             continue
-        for f in json.load(open(gj))['features']:
+        with open(gj) as source:
+            features = json.load(source)['features']
+        for f in features:
             p = f['properties']; a = p.get('attributes') or {}
             lon, lat = f['geometry']['coordinates']
             key = (round(lat, 3), round(lon, 3))   # overlapping S2 tiles report the same ship twice

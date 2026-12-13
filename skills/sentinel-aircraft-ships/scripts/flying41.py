@@ -26,9 +26,6 @@ from datetime import datetime, timezone
 import numpy as np
 import rasterio
 import requests
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import s2tool  # noqa: E402
@@ -41,27 +38,6 @@ GCS_LIST = 'https://storage.googleapis.com/storage/v1/b/gcp-public-data-sentinel
 GCS = 'https://storage.googleapis.com/gcp-public-data-sentinel-2/'
 BLOCK, RADIUS = 512, 25     # inference tile and the model's receptive-field radius (px)
 CHIP = 32                   # chip half-size in 10 m pixels (640 m chips)
-
-
-class CRBP(nn.Module):
-    def __init__(s, i, o):
-        super().__init__()
-        s.conv = nn.Conv2d(i, o, 5, bias=False); s.bn = nn.BatchNorm2d(o); s.pool = nn.MaxPool2d(5, 1)
-
-    def forward(s, x):
-        return s.pool(s.bn(F.relu(s.conv(x))))
-
-
-class FCN(nn.Module):   # architecture from the authors' inference.py
-    def __init__(s):
-        super().__init__()
-        s.conv1, s.conv2, s.conv3, s.conv4, s.conv5 = CRBP(3, 16), CRBP(16, 32), CRBP(32, 64), CRBP(64, 64), CRBP(64, 64)
-        s.conv6 = nn.Conv2d(64, 1, 11); s.dropout = nn.Dropout2d(0.2)
-
-    def forward(s, x):
-        for c in (s.conv1, s.conv2, s.conv3, s.conv4, s.conv5):
-            x = s.dropout(c(x))
-        return torch.sigmoid(s.conv6(x))
 
 
 def die(msg):
@@ -81,6 +57,8 @@ def fetch(url, path):
 
 
 def load_model(dev):
+    import torch
+    from flying41_model import FCN
     p = fetch(WEIGHTS_URL, os.path.join(CACHE, 'flying41.pytorch'))
     import hashlib
     if hashlib.sha256(open(p, 'rb').read()).hexdigest() != WEIGHTS_SHA256:
@@ -129,6 +107,7 @@ def rgb_image(paths, baseline):
 
 
 def detect(net, img, dev, min_score):
+    import torch
     mask = np.zeros(img.shape[:2], np.float32)
     with torch.no_grad():
         for y in range(0, img.shape[0] - 2 * RADIUS, BLOCK - 2 * RADIUS):
@@ -202,6 +181,7 @@ def run(item, net, dev, a):
 
 
 def main():
+    import torch
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('items', nargs='+', metavar='ITEM')
     ap.add_argument('--min-score', type=float, default=0.5, help='peak threshold (default 0.5)')

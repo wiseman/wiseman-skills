@@ -23,6 +23,9 @@ Example
 import argparse, json, os, statistics, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 import requests
+import hashlib
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 API = 'https://hexbird.io/api/v1/tools/query_adsb_tracks'
 
@@ -43,16 +46,33 @@ WHERE timestamp >= '{d}' AND timestamp < '{nxt}' AND {box} AND on_ground = 0 AND
 GROUP BY minute ORDER BY minute"""
 
 
-def fetch(d, token, bbox, min_alt, outdir):
-    fn = os.path.join(outdir, f'{d}.jsonl')
-    if os.path.exists(fn):
-        return d, 'cached'
-    r = requests.post(API, headers={'Authorization': 'Bearer ' + token},
-                      json={'sql': day_sql(d, bbox, min_alt), 'format': 'JSONEachRow'}, timeout=300)
-    if not r.ok:
-        return d, f'HTTP {r.status_code} {r.text[:200]}'
-    open(fn, 'w').write(r.text)
-    return d, r.text.count('\n')
+def save_json(path, data):
+    with NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as temp:
+        json.dump(data, temp, indent=1)
+    os.replace(temp.name, path)
+
+
+def fetch(d, token, bbox, min_alt, outdir, refresh=False):
+    sql = day_sql(d, bbox, min_alt)
+    key = hashlib.sha256(sql.encode()).hexdigest()
+    path = Path(outdir) / f"{d}-{key}.json"
+    if path.exists() and not refresh:
+        cached = json.loads(path.read_text())
+        if cached["sql"] == sql:
+            return cached["rows"]
+    try:
+        response = requests.post(API, headers={"Authorization": "Bearer " + token},
+            json={"sql": sql, "format": "JSONEachRow"}, timeout=300)
+        response.raise_for_status()
+        rows = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+        for row in rows:
+            if not {"minute", "aircraft", "degraded", "lat", "lon"} <= row.keys():
+                raise ValueError("unexpected census response")
+    except (requests.RequestException, ValueError, AttributeError) as exc:
+        raise SystemExit(f"Incomplete coverage on {d}: {exc}. No new burst report generated.") from exc
+    if rows:
+        save_json(path, {"sql": sql, "rows": rows})
+    return rows
 
 
 def windows_for(ts, wins):
@@ -61,7 +81,14 @@ def windows_for(ts, wins):
         a, b = hm.split('-')
         m = ts.hour * 60 + ts.minute
         lo, hi = int(a[:2]) * 60 + int(a[2:]), int(b[:2]) * 60 + int(b[2:])
-        if d0 <= ts.date() <= d1 and lo <= m <= hi:
+        # Dates specify the days on which the window starts.
+        day = ts.date()
+        if hi < lo:
+            if m <= hi:
+                day -= dt.timedelta(days=1)
+                m += 1440
+            hi += 1440
+        if d0 <= day <= d1 and lo <= m <= hi:
             labs.append(name)
     return '+'.join(labs) or 'none'
 
@@ -76,23 +103,26 @@ def main():
     ap.add_argument('--window', action='append', default=[], help='"name:YYYY-MM-DD:YYYY-MM-DD:HHMM-HHMM" (UTC, daily)')
     ap.add_argument('--out', default='.')
     ap.add_argument('--workers', type=int, default=3)
+    ap.add_argument("--refresh", action="store_true", help="ignore cached daily counts")
     a = ap.parse_args()
     token = open(a.token_file).read().strip()
     outdir = os.path.join(a.out, 'census'); os.makedirs(outdir, exist_ok=True)
     d0, d1 = dt.date.fromisoformat(a.start), dt.date.fromisoformat(a.end)
+    if d1 < d0:
+        ap.error("end precedes start")
     days = [(d0 + dt.timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
+    rows = []
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
-        for d, n in ex.map(lambda d: fetch(d, token, a.bbox, a.min_alt, outdir), days):
-            print(d, n, flush=True)
+        results = ex.map(lambda d: fetch(d, token, a.bbox, a.min_alt, outdir, a.refresh), days)
+        for day, counts in zip(days, results):
+            if not counts:
+                raise SystemExit(f"Incomplete coverage on {day}: no observations. No new burst report generated.")
+            print(day, len(counts), flush=True)
+            rows.extend(counts)
     wins = []
     for w in a.window:
         name, s0, s1, hm = w.rsplit(':', 3)
         wins.append((name, dt.date.fromisoformat(s0), dt.date.fromisoformat(s1), hm))
-    rows = []
-    for d in days:
-        fn = os.path.join(outdir, f'{d}.jsonl')
-        if os.path.exists(fn):
-            rows += [json.loads(l) for l in open(fn) if l.strip()]
     rows.sort(key=lambda r: r['minute'])
     t = [dt.datetime.fromisoformat(r['minute']).replace(tzinfo=dt.UTC) for r in rows]
     deg = [r['degraded'] for r in rows]; ac = [r['aircraft'] for r in rows]
@@ -112,7 +142,7 @@ def main():
                'aircraft': ac[pk], 'lat': rows[pk]['lat'], 'lon': rows[pk]['lon'], 'window': lab}
         out.append(rec)
         print(f"{t[e[0]]:%m-%d %H:%M} {t[e[-1]]:%H:%M} {len(e):>3} {deg[pk]:>4} {base[pk]:>4.0f} {ac[pk]:>4}  {rows[pk]['lat']:6.2f} {rows[pk]['lon']:8.2f}  {lab}")
-    json.dump(out, open(os.path.join(a.out, 'bursts.json'), 'w'), indent=1)
+    save_json(Path(a.out) / "bursts.json", out)
 
 
 if __name__ == '__main__':

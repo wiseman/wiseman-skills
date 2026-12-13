@@ -72,8 +72,10 @@ def parse_time(s):
     try:
         return float(s)
     except ValueError:
-        return datetime.fromisoformat(s.strip().replace('Z', '+00:00').replace(' ', 'T')).replace(tzinfo=timezone.utc).timestamp() \
-            if 'T' in s or ' ' in s else float(s)
+        parsed = datetime.fromisoformat(s.strip().replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
 
 
 # ---------------------------------------------------------------- heights
@@ -195,6 +197,8 @@ def search_scenes(lat, lon, start, end, max_pages=10):
         if len(d['features']) < body['limit'] or not nxt:  # Earth Search adds a next link even on the last page
             break
         body = {**body, **nxt['body']}
+    else:
+        raise RuntimeError("Sentinel-2 search exceeded page limit. Shorten the date range.")
     return sorted(feats, key=lambda f: f['properties']['datetime'])
 
 
@@ -304,7 +308,9 @@ def adsb_rows(where, t0, t1):
 
 def read_track_csv(path):
     rows = []
-    for r in csv.DictReader(open(path)):
+    with open(path, newline='') as source:
+        records = list(csv.DictReader(source))
+    for r in records:
         rows.append({'t': parse_time(r['time']), 'lat': float(r['lat']), 'lon': float(r['lon']),
                      'geo': r.get('alt_geom_ft') or None, 'baro': r.get('alt_baro_ft') or None, 'gs': r.get('gs_kt') or None})
     return rows

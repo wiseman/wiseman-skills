@@ -3,6 +3,9 @@
 Run from the repository root with:
   uv run --with numpy --with matplotlib --with pillow python -m unittest tests/test_gps_jammer.py -v
 """
+import datetime as dt
+import subprocess
+from unittest import mock
 import bz2, importlib.util, io, json, math, os, sys, tempfile, time, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -69,6 +72,26 @@ def quiet(fn, *a, **k):
     with redirect_stdout(io.StringIO()): return fn(*a, **k)
 
 
+class CensusTests(unittest.TestCase):
+    def test_queries_are_isolated(self):
+        b = load("find_bursts")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(b.requests, "post") as post:
+            post.return_value.text = json.dumps(dict(minute="2026-01-01 12:00", aircraft=4, degraded=0, lat=0, lon=0))
+            for box, alt in [([0,1,2,3], 8), ([0,1,2,3], 8), ([4,5,6,7], 8), ([4,5,6,7], 10)]:
+                b.fetch("2026-01-01", "fake", box, alt, tmp)
+            self.assertEqual(post.call_count, 3)
+            post.return_value.raise_for_status.side_effect = b.requests.HTTPError("expired")
+            with self.assertRaisesRegex(SystemExit, "Incomplete coverage"):
+                b.fetch("2026-01-02", "fake", box, alt, tmp)
+
+    def test_overnight_window(self):
+        b = load("find_bursts")
+        start = dt.datetime(2026,1,1,23)
+        windows = [("test",start.date(),start.date(),"2300-0100")]
+        for hours, expected in [(-1,"none"),(0,"test"),(2,"test"),(3,"none"),(24,"none")]:
+            self.assertEqual(b.windows_for(start+dt.timedelta(hours=hours),windows),expected)
+
+
 class LabelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -78,6 +101,18 @@ class LabelTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls): cls.tmp.cleanup()
+
+    def test_run_event(self):
+        root = Path(self.tmp.name)
+        args = [sys.executable, str(SCRIPTS / "run_event.py"), "--id", "integration",
+                "--root", str(root / "snap"), "--date", self.day, "--start", "120950", "--end", "122530",
+                "--bbox","49","59","-4","12","--grid","53","55","3","5","--workers","1",
+                "--every","5","--fit-args","--step 1","--reps","3","2","--out",str(root)]
+        result = subprocess.run(args, cwd=root, capture_output=True, text=True,timeout=150)
+        self.assertEqual(result.returncode,0,result.stderr+(root / "fit/integration.log").read_text()[-1500:])
+        report = json.loads((root / "fit/integration_summary.json").read_text())
+        self.assertIn("region95",report)
+        self.assertEqual(report["date"],self.day)
 
     def test_jammed_aircraft_stay_in_the_data(self):
         ins = self.res['instants']; first = {r['hex'] for r in ins[8]['rows'] if r['y']}; late = {r['hex'] for r in ins[-8]['rows'] if r['y']}
