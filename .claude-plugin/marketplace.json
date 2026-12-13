@@ -38,6 +38,16 @@
       "skills": [
         "./skills/gps-jammer-geolocation"
       ]
+    },
+    {
+      "name": "hexbird-video",
+      "description": "Research, script, build, audit, render and caption short documentary videos of aviation events in HyperFrames using Hexbird ADS-B/MLAT/TIS-B/ACARS tracks, LiveATC radio, FAA NOTAMs/TFRs and map imagery",
+      "version": "0.1.0",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/hexbird-video"
+      ]
     }
   ]
 }

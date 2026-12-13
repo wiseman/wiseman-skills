@@ -4,7 +4,7 @@ Agent skills for [Claude Code](https://claude.com/claude-code),
 [Codex CLI](https://developers.openai.com/codex/cli), and other tools that support
 [Agent Skills](https://agentskills.io).
 
-There are three plugins:
+There are four plugins:
 
 - **[atc-audio](#atc-audio)** — find, download and transcribe archived air traffic
   control radio (LiveATC), and match what was said to ADS-B tracks.
@@ -13,6 +13,9 @@ There are three plugins:
   satellite imagery.
 - **[gps-jamming](#gps-jamming)** — work out where a GPS jammer was from which aircraft
   lost GPS and which didn't, using an ADS-B archive.
+- **[hexbird-video](#hexbird-video)** — research, script, build, audit, render and
+  caption short aviation documentary videos in HyperFrames from Hexbird tracks, LiveATC
+  radio, ACARS, and NOTAMs over map imagery.
 
 ## atc-audio
 
@@ -273,6 +276,57 @@ Claude Code lists the skill as `gps-jamming:gps-jammer-geolocation`.
 - "Find GPS-interference bursts off southern California from 1 to 24 September and label
   them with the Point Mugu NOTAM windows."
 - "Was this jammer on the ground or airborne?"
+
+## hexbird-video
+
+One skill, **`hexbird-video`**, for turning an open-source aviation investigation into a
+short documentary film rendered in [HyperFrames](https://hyperframes.studio):
+
+- **Research to script** — organize evidence in slices, build a sourced `STORYLINES.md`
+  fact table (including what was *not* found), and lock verified-vs.-inferred rules and
+  per-timestamp visual QA checks in `SCRIPT.md`.
+- **Audio-first, zero-overlap timeline** — trim and VHF-bandpass LiveATC radio clips to
+  `-17 LUFS`, add narration (ElevenLabs, another TTS voice, or recorded voiceover —
+  hash-cached if paid TTS) in the gaps only, and derive every beat duration directly from
+  measured audio timings.
+- **Map plates & jitter-free tracks** — pre-stitch multi-tier basemap plates (dark-graded
+  Esri satellite by default, or any XYZ/WMTS basemap such as sectionals or dark OSM),
+  project tracks and TFR rings into normalized Web Mercator, smooth unevenly spaced MLAT
+  fixes with Gaussian-weighted local linear regression against time
+  (`scripts/track_utils.py`), and render aircraft callsign pills above place labels with
+  automatic collision repulsion.
+- **Mandatory accuracy audit** — re-transcribe every trimmed radio clip against its
+  on-screen caption, verify the on-screen simulation clock against real radio timestamps,
+  check verified-vs.-inferred phrasing and ACARS redaction, and emit `.en.srt` and
+  `.en.vtt` closed captions.
+
+### Prerequisites
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/),
+  [ffmpeg](https://ffmpeg.org/download.html), and the HyperFrames CLI (`hyperframes`).
+- **Hexbird** (MCP or HTTP API) for ADS-B/MLAT/TIS-B tracks and ACARS.
+- **`atc-audio`** plugin (`search-atc-audio` and `transcribe-audio`) for LiveATC clips
+  and pre-render radio caption audits.
+- **`ELEVENLABS_API_KEY`** in the environment for synthetic narration (optional for
+  radio-only cuts).
+
+### Install
+
+In Claude Code:
+
+```
+/plugin marketplace add wiseman/wiseman-skills
+/plugin install hexbird-video@wiseman-skills
+```
+
+Claude Code lists the skill as `hexbird-video:hexbird-video`.
+
+### Example prompts
+
+- "Turn this incident folder into a 3-minute Hexbird video in HyperFrames."
+- "Build the Esri map plates and `data.js` tracks for this flight, with MLAT smoothing."
+- "Run a full accuracy audit on `film/` before our final render."
+- "Generate `.en.srt` and `.en.vtt` captions from the rendered film timings."
 
 ## License
 
