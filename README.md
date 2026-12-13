@@ -315,6 +315,14 @@ short documentary film rendered in [HyperFrames](https://hyperframes.studio):
   check verified-vs.-inferred phrasing and ACARS redaction, and emit `.en.srt` and
   `.en.vtt` closed captions.
 
+### Start a cut
+
+From a checkout, create a new project with `uv run skills/hexbird-video/scripts/film.py init cut`.
+Edit `cut/film.json` to add speech windows and recorded narration. The
+[production guide](skills/hexbird-video/references/production.md) covers rebuilding,
+checking the timeline and exporting SRT/VTT captions. The starter renders a title
+and audio. Compose the map and story scenes for each investigation.
+
 ### Prerequisites
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/),

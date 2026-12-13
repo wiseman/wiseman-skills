@@ -127,3 +127,9 @@ Generate sidecar captions from the rendered timing sources (`index.html`,
 - For single-speaker radio lines, strip outer quotation marks and prefix `[Speaker, radio]`.
   Keep quotation marks for two-speaker exchanges.
 - Assert strictly non-overlapping cue intervals (`prev_end <= next_start`).
+
+## Optional narration preset
+
+A tested default is ElevenLabs `Chris` (`iP95p4xoKVk53GoZ742B`,
+`eleven_multilingual_v2`, `stability=0.55`, `similarity_boost=0.75`, `style=0.15`)
+via `/v1/text-to-speech/{voice_id}/with-timestamps`.

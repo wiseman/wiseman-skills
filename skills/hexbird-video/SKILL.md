@@ -39,32 +39,13 @@ command -v uv ffmpeg ffprobe hyperframes
   archives expire after 7 days; download approved slots before they roll off.
 - **Narration:** `ELEVENLABS_API_KEY` only for ElevenLabs. Recorded narration needs no API key.
 
-## Project layout
+## Starting point
 
-Keep research, build scripts, and the HyperFrames project cleanly separated:
-
-```text
-<incident-dir>/
-├── CLAUDE.md                 # Project brief, data expiry notes, pointers
-├── STORYLINES.md             # "The one thing", verified fact table, what was not found
-├── SCRIPT.md                 # Beat-by-beat shot list, editorial rules, QA timestamps
-├── explore/<slice>/          # One folder per research slice (FINDINGS.md, tracks/, raw/)
-├── data/tiles/esri/          # Cached Esri satellite tiles (reused across rebuilds)
-├── scripts/
-│   ├── film_assets.py        # Stitch/grade Esri plates + pack tracks/TFRs -> film/assets/data.js
-│   ├── film_audio.py         # Trim, bandpass, loudnorm LiveATC clips -> radio/timings.json
-│   ├── film_narration.py     # Hash-cached ElevenLabs TTS -> narration/timings.json
-│   ├── build_film.py         # Single source of truth -> index.html + compositions/*.html
-│   └── film_captions.py      # Build .en.srt and .en.vtt from rendered timings
-├── film/
-│   ├── hyperframes.json
-│   ├── index.html
-│   ├── compositions/         # map.html, titles.html, captions.html
-│   ├── assets/               # plate_*.jpg, data.js, audio/{radio,narration}/
-│   ├── audit/                # ACCURACY_AUDIT.md + re-transcribed radio checks
-│   └── renders/              # cut-1.mp4 ... final.mp4, .en.srt, .en.vtt
-└── notes/youtube_upload.md   # Title, description, chapters, credits, upload log
-```
+- For a new project, use [the production guide](references/production.md) and
+  [film.py](scripts/film.py) for an editable title, measured audio, timeline checks and captions.
+  The guide distinguishes bundled tools from project-specific scripts in the examples below.
+- For an existing cut, keep its own build process. For a track comparison or caption-only
+  request, work directly on that task. Use the full audit before final delivery.
 
 ## Workflow
 
@@ -98,7 +79,7 @@ Set the creative and editorial plan before generating assets:
 - **Visual hygiene:** Prefer real geography over floating cards on a blank void; avoid
   decorative glow/particles, pulsing beacons, copyrighted news footage, and text that
   moves while being read.
-- **QA table:** List 10–15 specific timestamps and what must be readable/visible in each.
+- **QA table:** Choose timestamps covering the important transitions and what must be readable/visible in each.
 
 See [references/visual-and-audio-spec.md](./references/visual-and-audio-spec.md) for the
 default typography, color-blind-safe palette, safe zones, and motion patterns.
@@ -108,20 +89,18 @@ default typography, color-blind-safe palette, safe zones, and motion patterns.
 Build audio before writing the film timeline so every beat duration is derived from real
 measured clip lengths with zero overlap:
 
-1. **Radio (`film_audio.py`):**
+1. **Radio:** Use the bundled builder or a custom `film_audio.py`.
    - Always re-encode LiveATC mp3s (stream-copied cuts can come out silent).
    - Trim to exact speech windows, apply VHF bandpass (`highpass=f=240,lowpass=f=3600`),
-     strip leading/trailing dead air (`silenceremove` + `areverse`), convert to mono,
-     normalize with `loudnorm=I=-17:TP=-1.5:LRA=11`, add a 50 ms fade-in, and record exact
-     `ffprobe` durations into `film/assets/audio/radio/timings.json`.
+     choose speech boundaries from the source and convert to mono,
+     normalize with `loudnorm=I=-17:TP=-1.5:LRA=11`, add a 50 ms fade-in, and record measured
+     durations. The starter writes `film/timings.json`. For custom scripts measure with `ffprobe`.
    - Use square brackets for words inferred from context (`landing [Point Mugu]`,
      `[Marine One] flight`) and ellipses where a clip starts or ends mid-phrase.
-2. **Narration (`film_narration.py`):**
+2. **Narration:** For optional synthesis, use your project’s `film_narration.py`.
    - Any voice, TTS provider, or human recording works — or skip narration for a
-     radio-only cut. A tested default is ElevenLabs `Chris` (`iP95p4xoKVk53GoZ742B`,
-     `eleven_multilingual_v2`, `stability=0.55`, `similarity_boost=0.75`, `style=0.15`)
-     via `/v1/text-to-speech/{voice_id}/with-timestamps`.
-   - When using paid TTS, **cache by SHA-1 hash** of `(text, voice_id, model_id,
+     radio-only cut.
+   - When using paid TTS, **cache by content hash** of `(text, voice_id, model_id,
      settings, format)` in `raw/` so unchanged lines are never re-billed, and support
      `--dry-run` to preview character cost.
    - Spell out acronyms, numbers, and tricky place names phonetically for TTS (`L.A.X.`,
@@ -151,13 +130,13 @@ Use [scripts/track_utils.py](./scripts/track_utils.py) and follow
   - Verify track edits with `uv run "$VIDEO/scripts/track_utils.py" compare old_data.js new_data.js`
     to check point counts, median `|dspeed|` jitter, and max position shift.
 
-### 5. Generate HyperFrames compositions (`build_film.py`)
+### 5. Generate HyperFrames compositions
 
-Generate `film/index.html`, `compositions/map.html`, `compositions/titles.html`, and
-`compositions/captions.html` from a single Python script:
+For a custom map cut, extend the starter templates or generate `film/index.html` and the
+map, title and caption compositions from one build script.
 
 - **Zero-overlap audio schedule:** Walk beats sequentially using exact durations from
-  `timings.json` (`+ 0.42 s` cue gap, `+ 0.55 s` beat-entry breath, `> 7 s` end card).
+  `timings.json`. Set pauses and end-card duration to suit the material.
 - **Single continuous map camera:** Tween `lon`, `lat`, and `lz = Math.log(world_px_width)`
   on one paused GSAP timeline (`window.__timelines["map"]`). Use `expo.out` on `lon`/`lat`
   during zoom dives so the target stays centered while zooming in, `power2.inOut` on pans
@@ -181,7 +160,7 @@ Never publish the first cut without an explicit audit saved to
 `film/audit/ACCURACY_AUDIT.md`. Follow [references/accuracy-audit.md](./references/accuracy-audit.md):
 
 1. **Re-transcribe every trimmed radio clip** in `film/assets/audio/radio/` with Whisper
-   and diff against `captions.html` to catch clipped words or wrong trim offsets.
+   and diff against the generated captions or `captions.html` to catch clipped words or wrong trim offsets.
 2. **Clock-to-radio sync check:** Compare every radio clip's real timestamp against the
    on-screen `SIM` clock while it plays. Check for unintended backward clock jumps.
 3. **Verified vs. inferred audit:** Check every narration line, title, map label, legend
@@ -192,7 +171,7 @@ Never publish the first cut without an explicit audit saved to
 5. **Visual QA:** Inspect rendered frames at every QA timestamp for plate edges,
    off-screen labels, caption/marker overlap, and text contrast.
 
-### 7. Render, caption, and publish
+### 7. Render, caption and prepare publishing notes
 
 - **Lint and render:**
   ```bash
@@ -200,7 +179,7 @@ Never publish the first cut without an explicit audit saved to
   hyperframes lint
   hyperframes render --output renders/cut-1.mp4
   ```
-- **Closed captions (`film_captions.py`):** Generate `.en.srt` (YouTube) and `.en.vtt`
+- **Closed captions:** Use the starter’s sidecars or a custom `film_captions.py` to generate `.en.srt` (YouTube) and `.en.vtt`
   (Bluesky/YouTube) from `film/index.html`, `narration/timings.json` word timestamps, and
   `compositions/captions.html`, with readable numerals, 42-char balanced line wrapping,
   non-breaking proper nouns, `[Speaker, radio]` prefixes, and a zero-overlap assertion.

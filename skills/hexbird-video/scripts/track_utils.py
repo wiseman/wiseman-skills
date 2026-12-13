@@ -7,12 +7,13 @@
 Can be imported by a project's film_assets.py / build_film.py, or run directly to compare
 two data.js builds track by track:
 
-    uv run scripts/track_utils.py compare OLD_data.js NEW_data.js
+    uv run "$VIDEO/scripts/track_utils.py" compare OLD_data.js NEW_data.js
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 from pathlib import Path
@@ -266,13 +267,40 @@ def compare_data_js(
     return lines
 
 
+def pack_csv(path):
+    """Project per-aircraft UTC epoch fixes from CSV into the film track format."""
+    fixes = {}
+    with Path(path).open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source):
+            flag = (row.get("mlat") or "0").lower()
+            if flag not in ("1", "0", "true", "false") or not row["id"].strip():
+                raise ValueError("Each fix needs an aircraft id and a valid MLAT flag")
+            fixes.setdefault(row["id"], []).append(
+                (float(row["t"]), float(row["lat"]), float(row["lon"]), flag in ("1", "true"))
+            )
+    if not fixes:
+        raise ValueError("No track fixes")
+    tracks = {}
+    for aircraft, points in fixes.items():
+        t, lat, lon, mlat = zip(*points)
+        tracks[aircraft] = pack_track(t, lat, lon, mlat=mlat)
+    return tracks
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Hexbird video track utilities")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_cmp = sub.add_parser("compare", help="Compare two data.js builds track by track")
     p_cmp.add_argument("old_data", help="Path to baseline data.js")
     p_cmp.add_argument("new_data", help="Path to updated data.js")
+    pack = sub.add_parser("pack", help="Project id,t,lat,lon[,mlat] CSV to a new data.js file")
+    pack.add_argument("csv")
+    pack.add_argument("output", type=Path)
     args = parser.parse_args(argv)
+    if args.cmd == "pack":
+        data = json.dumps({"tracks": pack_csv(args.csv)}, allow_nan=False)
+        with args.output.open("x", encoding="utf-8") as out:
+            out.write("window.FILM = " + data + ";\n")
 
     if args.cmd == "compare":
         for line in compare_data_js(args.old_data, args.new_data):

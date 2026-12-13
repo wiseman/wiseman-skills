@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{TITLE}}</title>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+  <style>body { margin: 0; background: #0d151e; } #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }</style>
+</head>
+<body>
+  <div id="root" data-composition-id="main" data-width="1920" data-height="1080" data-start="0" data-duration="{{DURATION}}">
+    <div id="title" class="clip" data-composition-id="title" data-composition-src="compositions/title.html"
+      data-start="0" data-duration="{{DURATION}}" data-width="1920" data-height="1080" data-track-index="1" data-track-kind="graphics"></div>
+    {{AUDIO}}
+  </div>
+  <script>
+    window.__timelines = window.__timelines || {};
+    window.__timelines["main"] = gsap.timeline({paused:true});
+  </script>
+</body>
+</html>

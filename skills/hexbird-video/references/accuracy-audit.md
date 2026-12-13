@@ -14,9 +14,9 @@ were cut from the audio is a critical defect.
 
 **How:**
 1. Run local Whisper (`transcribe-audio`) on every **trimmed** mp3 in
-   `film/assets/audio/radio/r*.mp3` and save transcripts to `film/audit/radio_check/`.
+   `film/assets/audio/radio/` (including WAV or MP3) and save transcripts to `film/audit/radio_check/`.
 2. Compare each fresh transcript word-for-word against the caption in
-   `compositions/captions.html`.
+   `compositions/captions.html` or the starter’s `renders/cut.en.srt`.
 3. Check for:
    - Missing key phrase (wrong trim window — inspect the source clip with segment
      timestamps in `film/audit/src_segments/`).

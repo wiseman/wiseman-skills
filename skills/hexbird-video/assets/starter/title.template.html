@@ -1,0 +1,19 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; background: #0d151e; color: #f5f6f4; font-family: Arial, sans-serif; }
+    #title-copy { position: absolute; left: 192px; right: 192px; top: 340px; }
+    #kicker { color: #8de3ce; letter-spacing: 5px; font: 600 26px monospace; }
+    #headline { margin: 35px 0 0; max-width: 1430px; font-size: 94px; line-height: 1.06; }
+  </style>
+  <div id="root" data-composition-id="title" data-width="1920" data-height="1080">
+    <div id="title-copy">
+      <div id="kicker">AVIATION  /  FIELD NOTES</div>
+      <h1 id="headline" data-var-text="headline">{{TITLE}}</h1>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({paused: true});
+    tl.fromTo("#title-copy", {opacity:0, y:20}, {opacity:1, y:0, duration:0.45, ease:"power2.out"}, 0);
+    window.__timelines["title"] = tl;
+  </script>
+</template>
